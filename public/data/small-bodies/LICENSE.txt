@@ -1,0 +1,10 @@
+elements.json: orbits and brightness parameters of comets and asteroids
+
+Source: NASA/JPL Solar System Dynamics, Small-Body Database and Horizons
+https://ssd.jpl.nasa.gov/
+Terms, from https://ssd.jpl.nasa.gov/faq.html: "No permissions are needed. The data provided on
+this site are considered public domain." JPL asks for a citation; no endorsement is implied.
+
+The "fit" entries (brightness of single comet apparitions) are from the Fachgruppe Kometen of the
+VdS, analyses by A. Kammerer, https://fg-kometen.vdsastro.de/. Those pages state no terms of use;
+only coefficients and single magnitudes are quoted.

@@ -1,0 +1,26 @@
+{
+ "note": "Total-magnitude laws of single apparitions, m = m0 + 5 log10(delta) + k log10(r). from/to and segments are days from perihelion. observed replaces the law where forward scattering makes it useless: [Julian day UT, magnitude].",
+ "source": "Fachgruppe Kometen (German comet section of the VdS), analyses by A. Kammerer",
+ "url": "https://fg-kometen.vdsastro.de/",
+ "terms": "The pages state no terms of use (read 2026-12-29). Only coefficients and single quoted magnitudes are taken, with this credit; no text, images or observation files.",
+ "retrieved": "2026-12-29",
+ "comets": {
+  "c1995o1": {
+   "url": "https://fg-kometen.vdsastro.de/koj_1997/c1995o1/95o1eaus.htm",
+   "from": -620, "to": 1000,
+   "segments": [[-250, -1.3, 8.7], [-190, 2.2, 2.5], [-125, -0.9, 9.0], [-60, 0.0, 6.6], [0, -0.8, 12.5], [210, -1.0, 8.0], [1000, -1.4, 10.0]]
+  },
+  "c2020f3": {
+   "url": "https://fg-kometen.vdsastro.de/koj_2020/c2020f3/20f3eaus.htm",
+   "from": -100, "to": 120,
+   "segments": [[-69, 0.5, 45], [0, 7.1, 13.1], [120, 6.3, 10.0]]
+  },
+  "c2023a3": {
+   "url": "https://fg-kometen.vdsastro.de/koj_2024/c2023a3/23a3eaus.htm",
+   "from": -320, "to": 300,
+   "segments": [[-155, 4.5, 10.2], [-100, 9.1, 0], [0, 6.4, 8.2], [135, 6.4, 6.0], [300, 1.7, 17.5]],
+   "scattering": {"fromDays": 0, "toDays": 20, "observed": [[2460589.25, 0.5], [2460592.9, -3.2], [2460595.25, -1.0]],
+    "note": "Observed values quoted on the page: ground observers on 5 and 11 October 2024, the peak from CBET 5468 (SOHO) on 9 October."}
+  }
+ }
+}
