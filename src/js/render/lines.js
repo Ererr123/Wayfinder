@@ -2,15 +2,22 @@ import * as THREE from 'three';
 import { LAYERS, OVERLAY } from './layers.js';
 
 const EQUATOR_SEGMENTS = 256;
-const FIGURE_OPACITY = 0.28;
-const EQUATOR_OPACITY = 0.1;
+// Linear scene luminance added over the sky; both stay far below the stars.
+const FIGURE_LIGHT = 0.045;
+const EQUATOR_LIGHT = 0.02;
 
 // Guides fade with the stars they annotate; a fully faded one is skipped altogether.
-function fader(object, opacity) {
+function fader(object) {
   return (f) => {
-    object.material.opacity = opacity * f;
+    object.material.opacity = f;
     object.visible = f > 0;
   };
+}
+
+function guideMaterial(light) {
+  const material = new THREE.LineBasicMaterial({ ...OVERLAY, blending: THREE.AdditiveBlending });
+  material.color.setRGB(light * 0.92, light, light * 1.12);
+  return material;
 }
 
 export function createConstellationLines(catalog, figures) {
@@ -27,10 +34,7 @@ export function createConstellationLines(catalog, figures) {
   const attribute = new THREE.BufferAttribute(positions, 3);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', attribute);
-  const object = new THREE.LineSegments(
-    geometry,
-    new THREE.LineBasicMaterial({ ...OVERLAY, color: 0x8b919b, opacity: FIGURE_OPACITY }),
-  );
+  const object = new THREE.LineSegments(geometry, guideMaterial(FIGURE_LIGHT));
   object.renderOrder = LAYERS.LINES;
   object.frustumCulled = false;
 
@@ -44,7 +48,7 @@ export function createConstellationLines(catalog, figures) {
   }
   moved();
 
-  return { object, moved, setNightFade: fader(object, FIGURE_OPACITY) };
+  return { object, moved, setNightFade: fader(object) };
 }
 
 // Celestial equator of date: the z = 0 circle of the EQD frame.
@@ -57,11 +61,8 @@ export function createEquator() {
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  const object = new THREE.Line(
-    geometry,
-    new THREE.LineBasicMaterial({ ...OVERLAY, color: 0x8b919b, opacity: EQUATOR_OPACITY }),
-  );
+  const object = new THREE.Line(geometry, guideMaterial(EQUATOR_LIGHT));
   object.renderOrder = LAYERS.GRID;
   object.frustumCulled = false;
-  return { object, setNightFade: fader(object, EQUATOR_OPACITY) };
+  return { object, setNightFade: fader(object) };
 }

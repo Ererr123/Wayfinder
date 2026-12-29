@@ -118,7 +118,7 @@ view.camera.panBy(dAzDeg, dAltDeg); view.camera.zoomBy(factor); view.camera.isMo
 Source: Hillaire (2020), "A Scalable and Production Ready Sky and Atmosphere Rendering Technique".
 
 - 32 view steps at `t = tMax * ((i + 0.5)/32)^2`, with 12 even steps towards the Sun at each.
-- Earth shadow is soft: multiply by `smoothstep(-2, 3, perigeeKm)` of the sunward ray when the Sun is below the local horizontal. A hard test prints rings into the lookup.
+- Earth shadow is soft: multiply by `smoothstep(-4, 0, perigeeKm)` of the sunward ray (1 wherever the ray clears the ground, so the switch is continuous) when the Sun is below the local horizontal. A hard test prints rings into the lookup.
 - **The lookup stores no phase functions.** RGB is Rayleigh in-scatter, A is Mie in-scatter (red channel). The dome shader applies both phases per pixel, which keeps the solar glow sharp at 128x64. Mie colour is `A * rgb/max(r, 1e-6) * betaR.r/betaR.rgb`.
 - Axes: `u` = azimuth from the Sun, 0 to 180 deg, linear (the sky is symmetric). `v = sqrt(alt/90)`. Sample at texel centres. Directions below the horizon use alt 0.
 - The lookup depends only on Sun altitude, so location and rotation do not dirty it.
@@ -135,17 +135,19 @@ sky(dir) = A(h) * single(dir) + M(h) * fill(dir) * FILL_COLOR + night(dir)
 
 `h` is Sun altitude. Two tables set `A` and `M`; interpolate linearly between knots and clamp at the ends:
 
-| h (deg) | -20 | -18 | -15 | -12 | -9 | -6 | -3 | 0 | 10 | 26 | 60 |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| `S`: twilight luminance at zenith **T** | 0 | 0.0005 | 0.0025 | 0.007 | 0.0155 | 0.030 | 0.055 | 0.090 | 0.175 | 0.245 | 0.325 |
-| `H`: at alt 5, Sun azimuth **T** | 0 | 0 | 0.014 | 0.050 | 0.14 | 0.38 | 0.75 | 1.2 | 1.5 | 2.0 | 2.0 |
+| h (deg) | -20 | -18 | -15 | -14 | -12 | -9 | -6 | -3 | 0 | 10 | 26 | 60 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `S`: twilight luminance at zenith **T** | 0 | 0.0005 | 0.0025 | 0.004 | 0.007 | 0.0155 | 0.030 | 0.055 | 0.090 | 0.175 | 0.245 | 0.325 |
+| `H`: at alt 5, Sun azimuth **T** | 0 | 0 | 0 | 0.002 | 0.020 | 0.08 | 0.25 | 0.6 | 1.2 | 1.2 | 1.2 | 1.2 |
 
 ```
-A = min( H / lum(single(alt 5, az 0)),  0.9 * S / lum(single(zenith)) )     each term infinite when its divisor < 1e-9; A = 0 if H = S = 0
+A = min( H / lum(single(alt 5, az 0)),  0.6 * S / lum(single(zenith)) )     each term infinite when its divisor < 1e-9; A = 0 if H = S = 0
 M = S - A * lum(single(zenith))
 FILL_COLOR = (0.45, 0.99, 2.75)                                            luminance 1
-fill = 1 + 0.8 * (1 - sin alt)^2 * (0.5 + 0.5 cos(azimuth from Sun))       exactly 1 at the zenith
+fill = 1 + (1 - sin alt)^2 * (0.35 + 0.45 * (0.5 + 0.5 cos(azimuth from Sun)))   exactly 1 at the zenith
 ```
+
+The 0.6 cap leaves the fill at least 40 percent of the zenith, so the Earth's shadow opposite a set Sun stays blue-grey rather than near black. `A` is interpolated geometrically between the 1 deg steps, where both ends are positive.
 
 Zenith twilight luminance is therefore exactly `S(h)`, which rises monotonically, whatever the scattering constants do. `buildTwilightCurve()` evaluates `A` and `M` with the JS twin at 1 deg steps once at startup (a few ms); the renderer interpolates.
 
@@ -169,11 +171,14 @@ export function buildTwilightCurve()                                  // -> { ga
 | Horizon luminance **T** | .016 | .019 | .026 | .040 | .062 | .090 | .125 | .165 | .21 |
 | Milky Way gain **T** | 1 | .9 | .72 | .5 | .3 | .12 | 0 | 0 | 0 |
 
-`night(alt) = Z + (Hz - Z) * exp(-alt/12)`, alt in degrees. Colour runs from `(0.90, 1.00, 1.22)` at class 1 to `(1.25, 0.96, 0.66)` at class 9, linear in class. The luminances are artistic; say so in the code and README.
+`night(alt) = Z + (Hz - Z) * exp(-alt/12)`, alt in degrees. Colour is `(0.93, 1.00, 1.22)` for classes 1-4 (slightly cool), then runs linearly to `(1.25, 0.96, 0.66)` at class 9. Once the Sun is below -9 deg the term is lifted by up to 1.16 (linear, full at -18; classes 1-4, gone by class 6; slow enough that no class brightens as the Sun sinks), so a class 3 zenith shows about (7,8,11). The luminances are artistic; say so in the code and README.
 
 ### 4.4 Sun, ground, guides
 
-- **Sun** (`sun.js`): soft disc, diameter `max(0.53 deg, 6 CSS px)`, peak 40 times `sunTransmittance` normalised to its largest channel. The glow comes from Mie scattering, not the sprite. M5 replaces the disc.
+- **Sun** (`sun.js`, numbers in `sun-light.js`): soft disc drawn over the sky, diameter `max(0.53 deg, 6 CSS px)`. Below 15 deg its scene colour is solved backwards through ACES from the colour to be seen: (255,214,125) at 0, (255,228,160) at 0.5, (255,238,190) at 1, (255,246,215) at 3, (255,250,232) at 8. From 15 deg up it is `sunTransmittance` hue times 40. M5 replaces the disc.
+- **Low-Sun glow** (artistic, dome shader): the sky is blended towards the disc colour with weight `0.6 e^(-a/0.3) + 0.3 e^(-a/1.0)`, the target shifting to 3 x the transmittance hue over `e^(-a/0.4)`; `a` is degrees beyond the limb. The aureole is lowered by up to `0.22 e^(-a/6)` for Sun altitudes up to 5 deg (gone at 10). Both fade out from 0.5 to -1.5 deg.
+- **Rule**: on screen, disc >= sky beside the limb, and disc > 1.5 radii > 4 radii. `tests/unit/sun-light.test.mjs` holds it.
+- **Glare** (artistic, noon halo): added to the Mie aureole, `k * (12 e^(-a/0.35) white-leaning + 1.6 e^(-a/2.5) + 0.5 e^(-a/9))`, `k = min(1, lum(T)/0.75)^3`, so a low Sun has almost none.
 - **Ground** (`horizon.js`): neutral, luminance `max(0.006, 0.25 * Z + 0.12 * S(h))`. It is always below the sky just above it.
 - `landscape: false` swaps to a geometry whose top ring is at alt 0, sharing the index. The ground never disappears, so nothing below the horizon becomes visible.
 - `atmosphere: false`: no scattering, night term, extinction, scintillation or twilight limit. The sky is black and stars show by day.
@@ -203,8 +208,8 @@ export function drawnMagLimit({ fovLimit, bortle, sunAltDeg, cap, atmosphere })
 
 - `fovLimit` is M2's `magLimit(fov)`, still 6.5 at fov >= 40 and 8.5 at fov <= 12. The 45 deg deep-tier threshold does not change.
 - `D(h)` **T**: 0 at -18 and below; -0.3 at -15; -1.5 at -12; -3 at -9; -5 at -6; -7.5 at -3; -10 at 0; -14 at 5 and above.
-- With `mEff = mag + extinctionMag(alt)`, opacity is `1 - smoothstep(limit - 0.3, limit + 0.3, mEff)`. Vertices past `limit + 0.3` leave clip space.
-- **Picking** accepts a star only if `mEff <= limit` and its altitude is above the horizon profile at its azimuth (or above 0 with `landscape` off). Run the screen-distance test first; altitude then costs nothing. `pickStar` takes `eqjToWorld` (row-major 9), `limit`, `extinction: boolean` and `profile | null` in place of `up` and `magLimit`. With `stars` off it returns -1.
+- With `mEff = mag + extinctionMag(alt)`, opacity is `starShown(mEff, limit) = 1 - smoothstep(limit - 0.3, limit + 0.3, mEff)`. Vertices past `limit + 0.3` leave clip space.
+- **Picking** accepts a star only if `starVisible(mEff, limit, fovLimit)` (drawn core `starPeak * starShown >= 0.01`, shared with the shader through `star-appearance.js`) and its altitude is above the horizon profile at its azimuth (or above 0 with `landscape` off). Run the screen-distance test first; altitude then costs nothing. `pickStar` takes `eqjToWorld` (row-major 9), `limit`, `fovLimit`, `extinction: boolean` and `profile | null` in place of `up` and `magLimit`. With `stars` off it returns -1.
 
 ### 5.3 Appearance (`render/star-appearance.js`, pure, and GLSL)
 
@@ -214,15 +219,15 @@ export function starAppearance(mag, fovLimit, pixelRatio, out)
 ```
 
 ```
-peak = 0.036 * 10^(-0.4 * (mag - 6)) * 10^(0.4 * (fovLimit - 6.5))       T: 0.036
-I(r) = peak * [ exp(-r^2 / (2 * 0.75^2)) + 0.05 * (1 + (r/1.5)^2)^-1.25 * w(r) ]      r in CSS px
+peak = 0.048 * 10^(-0.4 * (mag - 6)) * 10^(0.4 * (fovLimit - 6.5)) * (1 + exp(-((mag - 3)/1.8)^2))
+I(r) = peak * [ exp(-r^2 / (2 * 0.75^2)) + 0.08 * (1 + (r/1.6)^2)^-1.25 * w(r) ]      r in CSS px
 w(r) = max(0, 1 - (r/R)^2)^2
 R    = clamp(radius where I falls to 0.002, 2.5, 24)
 ```
 
-- True flux, no compression. Peaks: mag 6 0.036, mag 4 0.23, mag 2 1.4, Vega about 8.8, Sirius about 34. ACES saturates the core while the wings keep growing, so bright stars look larger, as in a photograph.
+- True flux plus a smooth lift of the middle magnitudes (up to 2x at mag 3; flux still falls with every magnitude). Peaks: mag 6 0.05, mag 4 0.49, mag 2 3.1, Vega about 12, Sirius about 47. ACES saturates the core while the wings keep growing, so bright stars look larger, as in a photograph.
 - The profile is fixed, so total flux falls with magnitude by construction.
-- **Colour**: M2's linear RGB, mixed 25 percent to white, divided by its luminance, because magnitudes are V-band.
+- **Colour**: M2's linear RGB, mixed 25 percent to white, divided by its luminance, because magnitudes are V-band. The halo uses the same colour raised to the power 1.7 (renormalised), so tints show around the core.
 - **Spikes**: for catalog mag < 1.0 only, along the sprite's x and y axes: `peak * 0.02 * s / (1 + (r/4)^2) * exp(-(perp/0.6)^2) * w(r)`, with `s = smoothstep(1.0, 0.5, mag)`.
 - **Scintillation**: multiply the peak by `1 + a * n(t)`, `a = min(0.5, 0.04 * airmass^1.5)` **T**, `n` a sum of three sines at 3-9 Hz with phases hashed from position. `a = 0` when `twinkle` is off or motion is reduced or frozen.
 - Additive blending, alpha 1, one material for both tiers. `uTime` is the frame timestamp modulo 1000 s.
@@ -314,7 +319,7 @@ plus `galToRaDec(lDeg, bDeg, out)` and `raDecToGal(raHours, decDeg, out)`.
 
 Coordinates are standard positions rounded to about a degree, written from general knowledge, not looked up. Strengths and shapes are artistic. The unit test must convert these anchors from J2000 RA/Dec and require the table to agree within 1.5 deg: M24 (18.28h, -18.5), M11 (18.85h, -6.3), Eta Carinae (10.75h, -59.7), NGC 7000 (20.99h, +44.5), Coalsack (12.83h, -62.5), LMC (5.39h, -69.8), SMC (0.88h, -72.8).
 
-By hand, the noise-free model gives about 1.73 in the Sagittarius cloud (1.5, -4), 0.55 at (71, 3), 0.13 at (180, 0), 0.07 in the rift at (30, 2.9), 0.17 above it at (30, 9) and 0.44 below it at (30, -2.5). Scale so 1.75 becomes 1.
+By hand, the noise-free model gives about 1.73 in the Sagittarius cloud (1.5, -4), 0.55 at (71, 3), 0.13 at (180, 0), 0.026 in the rift at (30, 2.9) (corrected: 0.07 omitted the Aquila Rift and Serpens clouds), 0.17 above it at (30, 9) and 0.44 below it at (30, -2.5). Scale so 1.75 becomes 1.
 
 ### 6.3 Bake and draw (`render/milky-way.js`)
 

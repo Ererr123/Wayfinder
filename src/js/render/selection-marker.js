@@ -20,11 +20,12 @@ const fragmentShader = /* glsl */ `
     float edge = abs(r - (0.5 * uSize - 1.5 * uPixelRatio));
     float a = 1.0 - smoothstep(0.4 * uPixelRatio, 0.4 * uPixelRatio + 1.0, edge);
     if (a <= 0.0) discard;
-    gl_FragColor = vec4(vec3(0.80, 0.81, 0.83), a * 0.85);
+    gl_FragColor = vec4(vec3(0.89, 0.90, 0.93), a); // linear, luminance 0.9
   }
 `;
 
-export function createSelectionMarker(catalog) {
+// positionOf(selection, out) -> EQJ unit vector, or null when the object has no place in the sky.
+export function createSelectionMarker(positionOf) {
   const uniforms = { uSize: { value: RING_PX }, uPixelRatio: { value: 1 } };
   const attribute = new THREE.BufferAttribute(new Float32Array(3), 3);
   const geometry = new THREE.BufferGeometry();
@@ -38,10 +39,10 @@ export function createSelectionMarker(catalog) {
   object.visible = false;
 
   const v = [0, 0, 0];
-  let index = -1;
+  let selection = null;
   function moved() {
-    if (index < 0) return;
-    catalog.positionOf(index, v);
+    object.visible = selection !== null && positionOf(selection, v) !== null;
+    if (!object.visible) return;
     attribute.setXYZ(0, v[0], v[1], v[2]);
     attribute.needsUpdate = true;
   }
@@ -49,9 +50,8 @@ export function createSelectionMarker(catalog) {
   return {
     object,
     moved,
-    set(selection) {
-      index = selection && selection.kind === 'star' ? selection.index : -1;
-      object.visible = index >= 0;
+    set(next) {
+      selection = next;
       moved();
     },
     setPixelRatio(r) {

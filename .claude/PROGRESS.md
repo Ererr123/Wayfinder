@@ -38,7 +38,17 @@ Each completed milestone commit is appended by `release` below.
 - Tests: 140 unit, 9 data, 219 browser, about 34 s together.
 - Known until M4: no pinch zoom on touch; the "S" label can overlap the hint text; the night treeline is faint (M3).
 
+### M3a: sky and star optics (done)
+
+- HDR pipeline with one tone-mapping pass; physically based sky from noon to full night, including the Earth's shadow opposite sunset; light pollution by Bortle class; airmass dimming and reddening; star halos, and spikes only on the brightest; dark treeline.
+- Sky settings in the URL: `bortle`, `atmosphere`, `stars`, `landscape`, `lines`, `twinkle`, `magnitudeLimit`, `nightVision`.
+- Selection goes through one object registry, ready for planets, deep-sky objects and comets.
+- Review found the low Sun darker than its own glow, visible stars that could not be clicked, and dusk ending abruptly. All fixed, with tests that fail on the old code.
+- 60 FPS on an RX 5700 XT (vsync-capped), 5 to 8 draw calls. No integrated GPU measured.
+- Known: on rare hardware without half-float targets, a low Sun looks greenish.
+
 ### Helium offload
 
+- Cross-model review of the M3a shaders: approved. One minor point (Sun sprite size at extreme zoom) is assigned to M5.
 - Cross-model review of the coordinate and time maths (after M1, run late): the whole coordinate chain confirmed. Three edge cases found, reproduced and fixed with tests, all in modules not wired into the app yet: repeated autumn hour at UTC+12 and beyond, civil dates stepping past year 3000, and objects at a celestial pole.
 - 7 tasks run, 7 usable, 37 to 92 s each. All patches read in full before use.

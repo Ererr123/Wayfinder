@@ -55,6 +55,17 @@ seconds per second), `az`, `alt`, `fov` (degrees).
 
 Example: `?lat=40&lon=-105&t=2026-12-16T07:00:00Z&az=180&alt=25`
 
+## What is physical and what is artistic
+
+The sky colour comes from a single-scattering model of the atmosphere, star
+brightness follows catalogue magnitude, and dimming near the horizon uses the
+Kasten and Young airmass formula. How bright the sky is at each Sun altitude,
+the night-sky and light-pollution glow for each Bortle class, the glow that
+stands in for multiple scattering, the star halos and spikes and the twinkling
+are artistic choices, as are the Sun's colour when low and the glare around it. So are the lift of up to 2
+times for stars around magnitude 3, the exaggerated colour of star halos and the
+exposure that rises as you zoom in. The treeline is invented.
+
 ## Network use
 
 The app bundles its libraries and star data. It contacts OpenStreetMap Nominatim

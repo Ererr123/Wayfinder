@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { buildTwilightCurve, skyRadiance } from '../../src/js/astro/atmosphere.js';
 import {
   BORTLE,
   nakedEyeLimit,
   nightLuminance,
   nightColor,
+  nightLift,
   milkyWayGain,
   twilightLimitOffset,
   drawnMagLimit,
@@ -37,16 +39,39 @@ test('nightLuminance decreases monotonically from horizon to zenith', () => {
   assert.equal(nightLuminance(-5, 3), nightLuminance(0, 3));
 });
 
-test('nightColor interpolates linearly from class 1 to class 9', () => {
+test('nightColor is cool up to class 4, then warms linearly to class 9', () => {
   const c = [0, 0, 0];
-  nightColor(1, c);
-  assert.deepEqual(c, [0.90, 1.00, 1.22]);
-  nightColor(9, c);
-  assert.deepEqual(c, [1.25, 0.96, 0.66]);
-  nightColor(5, c);
-  near(c[0], 1.075, 1e-12);
-  near(c[1], 0.98, 1e-12);
-  near(c[2], 0.94, 1e-12);
+  for (const cls of [1, 4]) assert.deepEqual(nightColor(cls, c), [0.93, 1.00, 1.22]);
+  [1.25, 0.96, 0.66].forEach((v, i) => near(nightColor(9, c)[i], v, 1e-12));
+  [1.09, 0.98, 0.94].forEach((v, i) => near(nightColor(6.5, c)[i], v, 1e-12));
+});
+
+test('nightLift applies only to dark sites after civil twilight', () => {
+  assert.equal(nightLift(-9, 3), 1);
+  near(nightLift(-18, 3), 1.16, 1e-12);
+  near(nightLift(-30, 5), 1.08, 1e-12);
+  assert.equal(nightLift(-30, 8), 1);
+});
+
+test('no Bortle class brightens as the Sun sinks, at the zenith or the horizon', () => {
+  const curve = buildTwilightCurve();
+  const colour = [0, 0, 0];
+  const sky = [0, 0, 0];
+  for (let bortle = 1; bortle <= 9; bortle++) {
+    nightColor(bortle, colour);
+    for (const [alt, az] of [[90, 0], [0, 180]]) {
+      let previous = Infinity;
+      for (let i = 0; i <= 240; i++) {
+        const sun = -6 - i / 10;
+        skyRadiance(alt, az, sun, curve, sky);
+        const night = nightLuminance(alt, bortle) * nightLift(sun, bortle);
+        const total = 0.2126 * (sky[0] + night * colour[0]) + 0.7152 * (sky[1] + night * colour[1])
+          + 0.0722 * (sky[2] + night * colour[2]);
+        assert.ok(total <= previous + 1e-9, `class ${bortle} alt ${alt} rises at Sun ${sun}`);
+        previous = total;
+      }
+    }
+  }
 });
 
 test('twilightLimitOffset matches knots and interpolates monotonically', () => {

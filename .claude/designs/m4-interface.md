@@ -25,7 +25,7 @@ initUi(ctx)  src/js/ui/index.js
   night.js, zen (in index.js)
   top bar:      Search | location button | Layers
   time-bar.js   bottom
-  palette.js <- providers.js <- fuzzy.js, catalog, commands
+  palette.js <- providers.js <- objects registry, commands
   inspector.js  layers.js  location.js <- geocoder.js, locate.js, presets.js  help.js
 ```
 
@@ -129,7 +129,7 @@ Contents: date fields (year, month, day), time fields (hour, minute), mode butto
 // Result
 { key, label, detail, score, run() }           // score 0..1, higher first
 
-// fuzzy.js (pure)
+// src/js/data/fuzzy.js (pure; used by objects/star-source.js)
 fuzzyScore(query, candidate)       // number in (0, 1] or null; both already normalised
 ```
 
@@ -304,3 +304,13 @@ No npm packages needed. If offloaded, the listed owner does not write those file
 1. **AC 4 on mobile**: the star is centred in the area above the sheet, not on the screen, because AC 18 needs it visible there. The 1 deg test is for desktop.
 2. **Setting a location keeps the current instant.** Until now it also returned to live time.
 3. **Constellation centres** come from catalog stars, with one exception for Serpens. No new coordinates are introduced.
+
+## 9. Later additions (these win over the sections above)
+
+From the M5, M6 and M7 designs, so M4 needs no rewrite later:
+
+1. **Search and inspector use `ctx.objects`** (`m5-solar-system.md` section 2): one `objects` provider, typed rows, no star-specific code. A row with `value: null` and a `note` shows the note.
+2. **The `constellations` provider is its own small module.** M7 slice 7a deletes it and registers an object source instead.
+3. **`LAYERS` and the row formatter are tables**, so a layer or a row type (M6 adds `size`) is one new entry. An unknown row type is skipped with a console warning, never shown raw.
+4. **Help has a credits list**, built from an array of `{ name, licence, url }`: HYG now; OpenNGC, Stellarium and JPL later.
+5. `slewTo` gains an optional `fov` in M3b. M4 must work without it.

@@ -1,7 +1,7 @@
 import { applyMat3, raDecToVec, worldToAzAlt } from './astro/frames.js';
 
 // Read-only window for end-to-end tests; installed only with ?test=1.
-export function installTestHook({ store, clock, sky, view, catalog, ready, epochYears }) {
+export function installTestHook({ store, clock, sky, view, catalog, objects, ready, epochYears }) {
   let timing = null;
   ready.then((t) => { timing = t; });
 
@@ -51,8 +51,8 @@ export function installTestHook({ store, clock, sky, view, catalog, ready, epoch
       };
     },
     pickAt(x, y) {
-      const star = catalog.getStar(view.pickStar(x, y));
-      return star && (star.name ?? star.designation);
+      const hit = view.pick(x, y);
+      return hit && objects.get(hit.kind).title(hit.id).name;
     },
     luminance: () => view.luminance(),
     timing: () => timing && { ...timing },

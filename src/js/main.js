@@ -3,6 +3,8 @@ import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
 import { CONSTELLATION_LINES } from './data/constellation-lines.js';
 import { loadStarCatalog } from './data/star-catalog.js';
+import { createObjectRegistry } from './objects/registry.js';
+import { createStarSource } from './objects/star-source.js';
 import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
 import { createSkyRenderer } from './render/sky-renderer.js';
 import { createClock } from './state/clock.js';
@@ -30,6 +32,7 @@ async function init() {
 
   const catalog = await loadStarCatalog({ baseUrl: import.meta.env.BASE_URL });
   const catalogReadyMs = performance.now();
+  const objects = createObjectRegistry([createStarSource(catalog)]);
 
   // Shared, live object: consumers read it when they are about to animate.
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -41,13 +44,14 @@ async function init() {
   const view = createSkyRenderer({
     canvas: document.getElementById('c'),
     catalog,
+    positionOf: objects.position,
     lines: CONSTELLATION_LINES,
     labelRoot: document.getElementById('sky-labels'),
     motion,
     onTap(x, y) {
       if (ui?.onTap(x, y)) return;
-      const index = view.pickStar(x, y);
-      if (index >= 0) store.set({ selection: { kind: 'star', index } });
+      const selection = view.pick(x, y);
+      if (selection) store.set({ selection });
     },
   });
   view.camera.setView({ az: url.az, alt: url.alt, fov: url.fov });
@@ -77,6 +81,7 @@ async function init() {
     store,
     clock,
     catalog,
+    objects,
     view,
     url,
     sky: sky.state,
@@ -108,7 +113,7 @@ async function init() {
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
-    installTestHook({ store, clock, sky, view, catalog, ready, epochYears: () => epochYears });
+    installTestHook({ store, clock, sky, view, catalog, objects, ready, epochYears: () => epochYears });
   }
 
   function frame(timestampMs) {

@@ -38,12 +38,21 @@ export function nightLuminance(altDeg, bortle) {
   return zenith + (horizon - zenith) * Math.exp(-alt / 12);
 }
 
+// Classes 1-4 share a slight cool tint of unit luminance, so twilight keeps its brightness;
+// from there it warms linearly to the sodium cast of class 9.
 export function nightColor(bortle, out3) {
-  const t = (Math.max(1, Math.min(9, bortle)) - 1) / 8;
-  out3[0] = 0.90 + (1.25 - 0.90) * t;
+  const t = (Math.max(4, Math.min(9, bortle)) - 4) / 5;
+  out3[0] = 0.93 + (1.25 - 0.93) * t;
   out3[1] = 1.00 + (0.96 - 1.00) * t;
   out3[2] = 1.22 + (0.66 - 1.22) * t;
   return out3;
+}
+// Artistic lift so a dark-site night does not read as pure black (class 3 zenith about
+// (7,8,11)). It comes in slower than twilight fades, so the sky never brightens at dusk.
+export function nightLift(sunAltDeg, bortle) {
+  const dark = Math.max(0, Math.min(1, (-9 - sunAltDeg) / 9));
+  const site = Math.max(0, Math.min(1, (6 - bortle) / 2));
+  return 1 + 0.16 * dark * site;
 }
 
 export function milkyWayGain(bortle) {

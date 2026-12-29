@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fuzzyScore } from '../../src/js/ui/fuzzy.js';
+import { fuzzyScore } from '../../src/js/data/fuzzy.js';
 
 test('exact match returns 1', () => {
   assert.equal(fuzzyScore('monch', 'monch'), 1);

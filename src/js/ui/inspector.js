@@ -22,7 +22,7 @@ export function initInspector({ store, catalog, altitudeOf }) {
 
   function selectedIndex() {
     const selection = store.get().selection;
-    return selection?.kind === 'star' ? selection.index : null;
+    return selection?.kind === 'star' ? selection.id : null;
   }
 
   function updateHorizon() {

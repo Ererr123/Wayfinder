@@ -7,21 +7,20 @@ import { starlessCore } from './data.js';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const shots = join(root, 'tests', 'screenshots');
 
-// Floors measured with probe.mjs on the M2 build (Night S state; D3D11 GPU and SwiftShader):
-//   1440x900 variance 3.2e-4 with stars, 8.1-8.7e-5 with every magnitude pushed out of range
-//   390x844  variance 6.8e-4 with stars, 1.05-1.21e-4 without
-//   max ~1.0 with stars, at most 0.36 without (constellation lines)
-// The variance floor sits between the two, so a starless sky fails.
-const VARIANCE_FLOOR = 2.0e-4;
+// The sky itself has a gradient now, so variance no longer separates stars from none (under 2x).
+// Pixels brighter than 0.3 do: only stars reach that at night. Measured with probe.mjs on M3a
+// (Night S, D3D11 and SwiftShader): 7.2e-4 or more with stars, at most 7.7e-7 (one pixel) without.
+const LIT_FLOOR = 1.0e-4;
 
 test('night sky is not blank, stays within budget, loads no CSV', async ({ page, net }, info) => {
   await open(page);
   const lum = await page.evaluate(() => window.__wayfinder.luminance());
-  expect(lum.variance).toBeGreaterThan(VARIANCE_FLOOR);
+  expect(lum.litFraction).toBeGreaterThan(LIT_FLOOR);
   expect(lum.max).toBeGreaterThan(0.5);
   const stats = await page.evaluate(() => window.__wayfinder.stats());
   expect(stats.calls).toBeGreaterThan(0);
-  expect(stats.calls).toBeLessThanOrEqual(12);
+  expect(stats.calls).toBeLessThanOrEqual(24);
+  expect(stats.calls - (stats.passes - 1), 'scene draw calls').toBeLessThanOrEqual(12);
   expect(net.requests.filter((u) => /\.csv/i.test(u))).toEqual([]);
   expect(net.requests.filter((u) => u.startsWith('http') && !u.startsWith('http://127.0.0.1'))).toEqual([]);
   console.log(info.project.name, JSON.stringify({ lum, stats, timing: await page.evaluate(() => window.__wayfinder.timing()) }));
@@ -31,7 +30,7 @@ test('the blank-frame check rejects a starless sky', async ({ page }) => {
   await page.route('**/stars/core.bin', (r) => r.fulfill({ body: starlessCore() }));
   await open(page);
   const lum = await page.evaluate(() => window.__wayfinder.luminance());
-  expect(lum.variance).toBeLessThan(VARIANCE_FLOOR);
+  expect(lum.litFraction).toBeLessThan(LIT_FLOOR / 10);
   expect(lum.max).toBeLessThan(0.5);
 });
 

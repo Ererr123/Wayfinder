@@ -1,27 +1,28 @@
 // Pure screen-space star picking: no three.js, no DOM.
+import { extinctionMag } from '../astro/extinction.js';
 import { sampleHorizon } from './horizon-profile.js';
+import { starVisible } from './star-appearance.js';
 
 const MAG_WEIGHT = 1.2; // px per magnitude, so a bright star beats a slightly closer faint one
 const RAD_TO_DEG = 180 / Math.PI;
 
-// up, east, south are the rows of eqjToWorld. With a horizon profile (deg by azimuth), stars
-// behind the silhouette are skipped; without one, only stars below altitude 0.
+// eqjToWorld is row-major 9, rows East, Up, South. A star is pickable only if it can be seen:
+// drawn above the visibility threshold after extinction, and above the horizon profile (or altitude 0 without one).
 export function pickStar({
-  tiers, eqjToClip, up, east, south, horizon, width, height, x, y, radiusPx, magLimit,
+  tiers, eqjToClip, eqjToWorld, limit, fovLimit = 6.5, extinction, profile, width, height, x, y, radiusPx,
 }) {
   const m = eqjToClip; // column-major 4x4
+  const r = eqjToWorld;
   let best = -1;
   let bestScore = Infinity;
 
   for (let t = 0; t < tiers.length; t++) {
     const { pos, mag, count, offset } = tiers[t];
     for (let i = 0; i < count; i++) {
-      if (mag[i] > magLimit) continue;
+      if (!starVisible(mag[i], limit, fovLimit)) continue; // extinction only makes it fainter
       const px = pos[3 * i];
       const py = pos[3 * i + 1];
       const pz = pos[3 * i + 2];
-      const h = up[0] * px + up[1] * py + up[2] * pz; // sine of altitude
-      if (h < 0) continue; // below the horizon
 
       const w = m[3] * px + m[7] * py + m[11] * pz + m[15];
       if (w <= 0) continue; // behind the camera
@@ -30,13 +31,18 @@ export function pickStar({
 
       const d = Math.hypot(sx - x, sy - y);
       if (d > radiusPx) continue;
-      if (horizon) { // only for the few stars near the pointer
-        const az = Math.atan2(
-          east[0] * px + east[1] * py + east[2] * pz,
-          -(south[0] * px + south[1] * py + south[2] * pz),
-        );
-        if (Math.asin(Math.min(1, h)) * RAD_TO_DEG < sampleHorizon(horizon, az * RAD_TO_DEG)) continue;
+
+      // Altitude only for the few stars near the pointer.
+      const up = r[3] * px + r[4] * py + r[5] * pz;
+      const alt = Math.asin(Math.max(-1, Math.min(1, up))) * RAD_TO_DEG;
+      let floor = 0;
+      if (profile) {
+        const az = Math.atan2(r[0] * px + r[1] * py + r[2] * pz, -(r[6] * px + r[7] * py + r[8] * pz));
+        floor = sampleHorizon(profile, az * RAD_TO_DEG);
       }
+      if (alt < floor) continue;
+      if (extinction && !starVisible(mag[i] + extinctionMag(alt), limit, fovLimit)) continue;
+
       const score = d + MAG_WEIGHT * mag[i];
       if (score < bestScore) {
         bestScore = score;

@@ -3,7 +3,7 @@ import { initInspector } from './inspector.js';
 import { initLocationPanel } from './location-panel.js';
 import { initSearch } from './search.js';
 
-// ctx: { store, clock, catalog, view, url, sky, motion, horizontal, ofDate, autoDetect }
+// ctx: { store, clock, catalog, objects, view, url, sky, motion, horizontal, ofDate, autoDetect }
 // Returns { onTap(x, y) }; true means the tap was consumed and must not pick a star.
 export function initUi({ store, clock, catalog, view, horizontal, autoDetect }) {
   const pos = [0, 0, 0];
@@ -14,7 +14,7 @@ export function initUi({ store, clock, catalog, view, horizontal, autoDetect }) 
   initSearch({
     catalog,
     onPick(index) {
-      store.set({ selection: { kind: 'star', index } });
+      store.set({ selection: { kind: 'star', id: index } });
       const [az, alt] = horizontalOf(index);
       if (alt > 0) view.camera.setView({ az, alt });
     },

@@ -35,7 +35,8 @@ test('compass on any width: turning right of a letter moves it left', async ({ p
 // The strongest check: predict where stars fall from astronomy-engine alone, then read the pixels.
 for (const [iso, az, alt, names] of [
   ['2026-12-16T07:00:00Z', 180, 35, ['Betelgeuse', 'Rigel', 'Bellatrix']],
-  ['2026-12-15T23:55:00Z', 90, 25, ['Betelgeuse', 'Aldebaran', 'Capella']],
+  // Sun near -14 deg: dark enough that Aldebaran clears the same bar as at midnight.
+  ['2026-12-16T00:45:00Z', 90, 25, ['Betelgeuse', 'Aldebaran', 'Capella']],
   ['2026-12-16T12:00:00Z', 270, 25, ['Betelgeuse', 'Aldebaran', 'Bellatrix']],
 ]) {
   test(`stars are drawn where the ephemeris puts them (view az ${az})`, async ({ page }) => {
@@ -59,9 +60,7 @@ for (const [iso, az, alt, names] of [
     }
     await hideOverlays(page);
     const got = await peaks(page, targets.map((o) => o.p), 2);
-    // Twilight stars are faded, so compare with a lower bar there.
-    const bar = iso.includes('23:55') ? 40 : 100;
-    got.forEach((v, i) => expect(v, `${targets[i].name} at ${JSON.stringify(targets[i].p)}`).toBeGreaterThan(bar));
+    got.forEach((v, i) => expect(v, `${targets[i].name} at ${JSON.stringify(targets[i].p)}`).toBeGreaterThan(100));
     console.log(`az ${view.az.toFixed(0)}: ${targets.map((o) => o.name).join(',')} peaks ${got.map((v) => v.toFixed(0))}`);
   });
 }

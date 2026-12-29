@@ -14,10 +14,14 @@ function tier(stars, offset = 0) {
   };
 }
 
+// Identity rotation: world is East-Up-South, so the camera looks north (-Z).
 const base = {
-  eqjToClip: clip, up: [0, 1, 0], width: 200, height: 200,
-  x: 100, y: 100, radiusPx: 14, magLimit: Infinity,
+  eqjToClip: clip, eqjToWorld: [1, 0, 0, 0, 1, 0, 0, 0, 1], limit: Infinity, extinction: false,
+  profile: null, width: 200, height: 200, x: 100, y: 100, radiusPx: 14,
 };
+// A star due north at the given altitude, and where it falls on screen.
+const north = (altDeg) => [0, Math.sin((altDeg * Math.PI) / 180), -Math.cos((altDeg * Math.PI) / 180)];
+const screenY = (altDeg) => 100 - Math.tan((altDeg * Math.PI) / 180) * 100;
 
 test('returns the global index of the star under the pointer', () => {
   const tiers = [tier([{ pos: [0.5, 0, -1], mag: 1 }]), tier([{ pos: [0, 0, -1], mag: 3 }], 1)];
@@ -36,15 +40,21 @@ test('ignores stars below the horizon, behind the camera, too far or too faint',
     { pos: [0.5, 0, -1], mag: 0 },
     { pos: [0, 0, -1], mag: 7 },
   ])];
-  assert.equal(pickStar({ ...base, tiers, magLimit: 6 }), -1);
+  assert.equal(pickStar({ ...base, tiers, limit: 6 }), -1);
 });
 
 test('skips stars hidden behind the horizon silhouette, by azimuth', () => {
-  // World is East-Up-South with an identity rotation; the camera looks north (-Z).
-  const rows = { east: [1, 0, 0], up: [0, 1, 0], south: [0, 0, 1] };
-  const tiers = [tier([{ pos: [0, Math.sin(Math.PI / 90), -Math.cos(Math.PI / 90)], mag: 1 }])]; // alt 2
-  const y = 100 - Math.tan(Math.PI / 90) * 100;
-  const profile = (north) => Float32Array.from([north, 0.2, 0.2, 0.2]); // samples at N, E, S, W
-  assert.equal(pickStar({ ...base, ...rows, tiers, y, horizon: profile(1) }), 0);
-  assert.equal(pickStar({ ...base, ...rows, tiers, y, horizon: profile(3) }), -1);
+  const tiers = [tier([{ pos: north(2), mag: 1 }])];
+  const profile = (n) => Float32Array.from([n, 0.2, 0.2, 0.2]); // samples at N, E, S, W
+  const at = { ...base, tiers, y: screenY(2) };
+  assert.equal(pickStar({ ...at, profile: profile(1) }), 0);
+  assert.equal(pickStar({ ...at, profile: profile(3) }), -1);
+  assert.equal(pickStar(at), 0); // landscape off
+});
+
+test('extinction near the horizon takes a faint star out of reach', () => {
+  // At alt 5 extinction is about 1.8 mag.
+  const at = { ...base, tiers: [tier([{ pos: north(5), mag: 5.5 }])], limit: 6.5, y: screenY(5) };
+  assert.equal(pickStar(at), 0);
+  assert.equal(pickStar({ ...at, extinction: true }), -1);
 });

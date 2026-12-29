@@ -1,14 +1,20 @@
 import * as THREE from 'three';
-import { DEG, azAltToWorld } from '../astro/frames.js';
+import { buildTwilightCurve, sunTransmittance } from '../astro/atmosphere.js';
+import { azAltToWorld } from '../astro/frames.js';
+import { drawnMagLimit, twilightLimitOffset } from '../astro/night-sky.js';
+import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
 import { createHorizon } from './horizon.js';
 import { createConstellationLines, createEquator } from './lines.js';
 import { magLimit } from './mag-limit.js';
 import { pickStar } from './picking.js';
+import { createFullscreen, createPost } from './post.js';
 import { createSelectionMarker } from './selection-marker.js';
 import { createSkyDome } from './sky-dome.js';
+import { createSkyView } from './sky-view.js';
 import { createStarLayer } from './stars.js';
+import { sunLight } from './sun-light.js';
 import { createSun } from './sun.js';
 
 const PICK_RADIUS_MOUSE = 14;
@@ -25,21 +31,29 @@ function setRotation(object, m) {
   object.matrixWorldNeedsUpdate = true;
 }
 
-export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, onTap }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
-  renderer.setClearColor(0x05060a, 1);
-  renderer.info.autoReset = false; // reset per frame so later post-processing passes still add up
+export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoot, motion, onTap }) {
+  // The canvas only receives the final full-screen pass; the scene target does the MSAA.
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
+  renderer.setClearColor(0x000000, 1);
+  renderer.info.autoReset = false; // reset per frame so every pass adds up
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, 1, 0.01, 10);
 
-  const dome = createSkyDome();
-  const stars = createStarLayer(catalog.tiers);
+  const fullscreen = createFullscreen(renderer);
+  const post = createPost(renderer, fullscreen);
+  const skyView = createSkyView(renderer, fullscreen);
+  const curve = buildTwilightCurve();
+  canvas.addEventListener('webglcontextrestored', () => skyView.invalidate());
+
+  const gl = renderer.getContext();
+  const dome = createSkyDome(skyView.texture, skyView.encoded);
+  const stars = createStarLayer(catalog.tiers, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]);
   const figures = createConstellationLines(catalog, lines);
   const equator = createEquator();
   const sun = createSun();
   const horizon = createHorizon();
-  const marker = createSelectionMarker(catalog);
+  const marker = createSelectionMarker(positionOf);
   const cardinals = createCardinals(labelRoot);
 
   // J2000 data rides eqjGroup; of-date data rides eqdGroup.
@@ -68,9 +82,7 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, o
 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
-  const up = [0, 0, 0];
-  const east = [0, 0, 0];
-  const south = [0, 0, 0];
+  const eqjToWorld = new Float64Array(9);
   const world = [0, 0, 0];
 
   function projectWorld(v, out) {
@@ -83,14 +95,27 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, o
     return out;
   }
 
+  let settings = DEFAULT_SETTINGS;
+  let passes = 0;
+  let showAnnotations = true;
+  let dirty = true; // star limits and Sun size need recomputing
+  let sunAlt = -90;
+  let limit = 6.5;
+  const sunWorld = [0, -1, 0];
+  const transmitted = [1, 1, 1];
+  const discColor = [0, 0, 0];
+  const glareColor = [0, 0, 0];
+  const halo = { hue: [0, 0, 0], glow: 0, dim: 0 };
+  const limitInput = { fovLimit: 6.5, bortle: 3, sunAltDeg: -90, cap: null, atmosphere: true };
+
   function resize() {
     width = window.innerWidth || 1;
     height = window.innerHeight || 1;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height);
+    post.resize(renderer.domElement.width, renderer.domElement.height, ratio);
     stars.setPixelRatio(ratio);
-    sun.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -98,32 +123,71 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, o
   }
   resize();
 
-  let nightFade = 1;
-  let passes = 0;
-  let showStars = true;
-  let showLines = true;
-  let showAnnotations = true;
-
-  // material.visible carries the user's choice; object.visible stays with the day/night fade.
+  // material.visible carries the user's choice; object.visible stays with the twilight fade.
   function updateVisibility() {
-    const guides = showLines && showAnnotations;
+    const guides = settings.lines && showAnnotations;
     figures.object.material.visible = guides;
     equator.object.material.visible = guides;
     marker.object.material.visible = showAnnotations;
     labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
-    stars.setVisible(showStars);
+    stars.setVisible(settings.stars);
+  }
+
+  // Everything that follows from the Sun's altitude and the settings.
+  function updateLight() {
+    const air = settings.atmosphere;
+    dome.setSun(sunWorld, curve.gain(sunAlt), curve.fill(sunAlt));
+    dome.setNight(settings.bortle, air, sunAlt);
+    horizon.setLight(sunAlt, settings.bortle, air);
+    if (air) sunTransmittance(sunAlt, transmitted);
+    else transmitted[0] = transmitted[1] = transmitted[2] = 1;
+    // Without air the Sun is a plain white disc wherever it stands.
+    sunLight(transmitted, air ? sunAlt : 90, discColor, glareColor, halo);
+    sun.setColor(discColor);
+    dome.setSunLight(discColor, glareColor, halo);
+    const fade = air ? THREE.MathUtils.clamp(1 + twilightLimitOffset(sunAlt) / 5, 0, 1) : 1;
+    figures.setNightFade(fade);
+    equator.setNightFade(fade);
+    dirty = true;
+  }
+
+  // Labels and Sun size follow the view; star limits also follow the light, which changes
+  // every frame while time runs, so labels are kept out of that path.
+  function refresh() {
+    const viewChanged = labelVersion !== controller.version;
+    if (!viewChanged && !dirty) return;
+    dirty = false;
+    labelVersion = controller.version;
+    if (viewChanged) cardinals.update(projectWorld);
+    sun.setView(camera.fov, height, renderer.getPixelRatio());
+    limitInput.fovLimit = magLimit(camera.fov);
+    limitInput.bortle = settings.bortle;
+    limitInput.sunAltDeg = sunAlt;
+    limitInput.cap = settings.magnitudeLimit;
+    limitInput.atmosphere = settings.atmosphere;
+    limit = drawnMagLimit(limitInput);
+    stars.setLimits(limit, limitInput.fovLimit);
+  }
+
+  function draw(target) {
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    passes++;
   }
 
   function render(timestampMs) {
-    if (timestampMs !== undefined) controller.update(timestampMs);
+    if (timestampMs !== undefined) {
+      controller.update(timestampMs);
+      stars.setTime((timestampMs / 1000) % 1000);
+    }
     renderer.info.reset();
     passes = 0;
-    if (labelVersion !== controller.version) {
-      labelVersion = controller.version;
-      cardinals.update(projectWorld);
-      stars.setMagLimit(magLimit(camera.fov));
-    }
-    renderer.render(scene, camera);
+    refresh();
+    const still = motion?.reduced || motion?.frozen;
+    stars.setAir(settings.atmosphere, settings.atmosphere && settings.twinkle && !still);
+    if (settings.atmosphere && skyView.update(sunAlt)) passes++;
+    draw(post.target);
+    post.present();
     passes++;
   }
 
@@ -135,14 +199,13 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, o
     applySky(sky) {
       setRotation(eqjGroup, sky.eqjToWorld);
       setRotation(eqdGroup, sky.eqdToWorld);
+      eqjToWorld.set(sky.eqjToWorld);
       sun.setPosition(sky.sunEqd);
-      const sunAlt = sky.sunAltDeg * DEG;
-      dome.setSunAlt(sunAlt);
-      horizon.setSunAlt(sky.sunAltDeg);
-      nightFade = 1 - THREE.MathUtils.clamp((sunAlt + 0.07) / 0.22, 0, 1);
-      stars.setNightFade(nightFade);
-      figures.setNightFade(nightFade);
-      equator.setNightFade(nightFade);
+      sunWorld[0] = sky.sunWorld[0];
+      sunWorld[1] = sky.sunWorld[1];
+      sunWorld[2] = sky.sunWorld[2];
+      sunAlt = sky.sunAltDeg;
+      updateLight();
     },
 
     starsMoved() {
@@ -155,11 +218,12 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, o
       eqjGroup.add(stars.addTier(tier));
     },
 
-    // Step 0 honours only `stars` and `lines`; M3 adds the other settings.
-    applySettings(settings) {
-      showStars = settings.stars;
-      showLines = settings.lines;
+    applySettings(next) {
+      settings = next;
+      horizon.setLandscape(next.landscape);
+      post.setNightVision(next.nightVision);
       updateVisibility();
+      updateLight();
     },
 
     // Lines, equator, marker and cardinals: everything that is not sky or ground.
@@ -172,32 +236,29 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, o
       marker.set(selection);
     },
 
-    pickStar(clientX, clientY) {
-      if (nightFade === 0 || !showStars) return -1; // nothing visible to pick
+    // The selection under a point, or null.
+    pick(clientX, clientY) {
+      if (!settings.stars) return null;
       const rect = canvas.getBoundingClientRect();
       eqjToClip
         .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
         .multiply(eqjGroup.matrix);
-      const e = eqjGroup.matrix.elements;
-      for (let i = 0; i < 3; i++) { // matrix elements are column-major
-        east[i] = e[4 * i];
-        up[i] = e[4 * i + 1];
-        south[i] = e[4 * i + 2];
-      }
-      return pickStar({
+      refresh(); // a tap can follow a zoom before the next frame has updated the limit
+      const id = pickStar({
         tiers: catalog.tiers,
         eqjToClip: eqjToClip.elements,
-        up,
-        east,
-        south,
-        horizon: horizon.profile,
+        eqjToWorld,
+        limit,
+        fovLimit: limitInput.fovLimit,
+        extinction: settings.atmosphere,
+        profile: horizon.profile,
         width,
         height,
         x: clientX - rect.left,
         y: clientY - rect.top,
         radiusPx: pointerType === 'touch' ? PICK_RADIUS_TOUCH : PICK_RADIUS_MOUSE,
-        magLimit: magLimit(camera.fov), // never select a star that is not drawn
       });
+      return id < 0 ? null : { kind: 'star', id };
     },
 
     project(azDeg, altDeg, out) {
