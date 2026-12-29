@@ -16,7 +16,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Preserve Bayer-Flamsteed (`bf`), HIP/HD/HR, constellation (`con`), absmag, luminosity, spectral type, proper motion (`pmra`/`pmdec`), radial velocity, variable star data (`var`, `var_min`, `var_max`).
   - Proper-motion propagation for arbitrary historical/future epochs + unit tests.
 
-- [ ] **M3 — Optical-Grade Rendering Engine, Milky Way & Atmosphere**
+- [x] **M3 — Optical-Grade Rendering Engine, Milky Way & Atmosphere**
   - Custom HDR star shader: crisp optical core, Airy/Gaussian halo, DPR-aware flux-calibrated sizing, selective 4-point diffraction spikes on mag < 1.0 stars only, subtle airmass-weighted scintillation/twinkling, atmospheric extinction near horizon.
   - Physically inspired Rayleigh + Mie atmospheric scattering sky dome (zenith/horizon optical depth, solar aureole, civil/nautical/astronomical twilight, light-pollution dome tied to Bortle class 1–9).
   - Layered Milky Way galactic band (dust lanes, Sagittarius core, Magellanic Clouds) properly transformed from galactic `(l, b)` to equatorial J2000 `(RA, Dec)`.

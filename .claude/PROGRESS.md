@@ -16,7 +16,6 @@ Each completed milestone commit is appended by `release` below.
 - **Rotate the Mapillary client token.** It was in `src/js/config.js`, which is on `origin/main` of a PUBLIC GitHub repo. Deleting the file on this branch does not revoke it; it stays readable in git history until you revoke it in the Mapillary dashboard.
 - `.claude/agents/astro-data.md` contains the `architect` definition (`name: architect`), so there is no `astro-data` agent. This run uses a general-purpose agent for that role. Agent files were left unchanged.
 - **The project has no licence file.** Choosing one is your decision. The packed data keeps its own terms whatever you choose: HYG and OpenNGC are CC BY-SA 4.0, Stellarium's figures are CC BY-SA, and the IMO shower data needs its credit and link.
-- Known until M3b lands: on a first visit the Milky Way shader could freeze the page for up to 2.7 s (RX 5700 XT, fresh browser profile). Being fixed; a cached second load hides it.
 
 ## Run log
 - Pre-existing uncommitted work on `main` (LMT time, precession, sky dome) was snapshotted unmodified as its own `wip:` commit before any changes.
@@ -49,8 +48,17 @@ Each completed milestone commit is appended by `release` below.
 - 60 FPS on an RX 5700 XT (vsync-capped), 5 to 8 draw calls. No integrated GPU measured.
 - Known: on rare hardware without half-float targets, a low Sun looks greenish.
 
+### M3b: Milky Way, bloom, camera (done)
+
+- Milky Way from a galactic model (bulge, disc, dust lanes, Coalsack and Rift), not a photo: no licence attached. It fades with light pollution, twilight and narrow fields.
+- Bloom only on the brightest stars and the Sun. Zoom is anchored to the pointer; slews, inertia, pinch zoom and following of moving objects; all off with reduced motion.
+- Review found a first-visit freeze of up to 2.7 s while the shader compiled. It now compiles in the background: measured with fresh browser profiles, no frame above 17 ms after the first one, at night and through dusk.
+- First frame on a fresh profile with an empty shader cache: 0.5 s (renderer's measurement) to 1.9 s (mine, on a busy machine). To be measured again alone in M9.
+- Tests: 342 browser tests pass at the time of commit, 8 skipped.
+- Known: a fast flick settles in 1.3 s, not 1 s; the winter Milky Way is faint, as in reality.
+
 ### Helium offload
 
 - Cross-model review of the M3a shaders: approved. One minor point (Sun sprite size at extreme zoom) is assigned to M5.
 - Cross-model review of the coordinate and time maths (after M1, run late): the whole coordinate chain confirmed. Three edge cases found, reproduced and fixed with tests, all in modules not wired into the app yet: repeated autumn hour at UTC+12 and beyond, civil dates stepping past year 3000, and objects at a celestial pole.
-- 7 tasks run, 7 usable, 37 to 92 s each. All patches read in full before use.
+- 9 tasks run, 9 usable. All patches read in full before use. One needed a real fix: grid labels were up to 1.6 px off near a pole.
