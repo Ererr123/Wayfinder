@@ -1,0 +1,15 @@
+Meteor shower data (built into the app from src/js/data/showers.js)
+
+Source: International Meteor Organization (IMO) – www.imo.net
+https://www.imo.net
+IMO Meteor Shower Calendar 2027, edited by J. Rendtel.
+
+Terms, https://www.imo.net/about/using-imo-data/ (read 2026-12-29): data published by the IMO,
+such as the Meteor Shower Calendar and the Working List of Visual Meteor Showers, may be used and
+shared for any purpose with that credit and link. No endorsement is implied, and the IMO logo is
+not used. The IMO asks to be contacted before the calendar is reproduced in full or in substantial
+part, or a dataset is republished as a standalone file; only the values this app uses are kept.
+
+What is ours, not the IMO's: the radiant drift rate interpolated between two calendar positions,
+the rise and fall of the rate across the activity period, the expected rate at your site, and the
+simulated meteors.

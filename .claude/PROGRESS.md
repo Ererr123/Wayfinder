@@ -15,6 +15,8 @@ Each completed milestone commit is appended by `release` below.
 ## Needs your attention
 - **Rotate the Mapillary client token.** It was in `src/js/config.js`, which is on `origin/main` of a PUBLIC GitHub repo. Deleting the file on this branch does not revoke it; it stays readable in git history until you revoke it in the Mapillary dashboard.
 - `.claude/agents/astro-data.md` contains the `architect` definition (`name: architect`), so there is no `astro-data` agent. This run uses a general-purpose agent for that role. Agent files were left unchanged.
+- **The project has no licence file.** Choosing one is your decision. The packed data keeps its own terms whatever you choose: HYG and OpenNGC are CC BY-SA 4.0, Stellarium's figures are CC BY-SA, and the IMO shower data needs its credit and link.
+- Known until M3b lands: on a first visit the Milky Way shader could freeze the page for up to 2.7 s (RX 5700 XT, fresh browser profile). Being fixed; a cached second load hides it.
 
 ## Run log
 - Pre-existing uncommitted work on `main` (LMT time, precession, sky dome) was snapshotted unmodified as its own `wip:` commit before any changes.
