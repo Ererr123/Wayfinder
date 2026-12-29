@@ -88,6 +88,7 @@ export function createStarLayer(tiers) {
     objects,
     addTier,
     setMagLimit(m) { uniforms.uMagLimit.value = m; },
+    setVisible(v) { material.visible = v; },
     setNightFade(f) { uniforms.uNightFade.value = f; },
     setPixelRatio(r) { uniforms.uPixelRatio.value = r; },
     moved() {

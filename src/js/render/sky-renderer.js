@@ -25,7 +25,7 @@ function setRotation(object, m) {
   object.matrixWorldNeedsUpdate = true;
 }
 
-export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) {
+export function createSkyRenderer({ canvas, catalog, lines, labelRoot, motion, onTap }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
   renderer.setClearColor(0x05060a, 1);
   renderer.info.autoReset = false; // reset per frame so later post-processing passes still add up
@@ -59,6 +59,7 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
   const controller = createCameraController({
     canvas,
     camera,
+    motion,
     onTap(x, y, type) {
       pointerType = type;
       onTap?.(x, y);
@@ -98,15 +99,32 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
   resize();
 
   let nightFade = 1;
+  let passes = 0;
+  let showStars = true;
+  let showLines = true;
+  let showAnnotations = true;
 
-  function render() {
+  // material.visible carries the user's choice; object.visible stays with the day/night fade.
+  function updateVisibility() {
+    const guides = showLines && showAnnotations;
+    figures.object.material.visible = guides;
+    equator.object.material.visible = guides;
+    marker.object.material.visible = showAnnotations;
+    labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
+    stars.setVisible(showStars);
+  }
+
+  function render(timestampMs) {
+    if (timestampMs !== undefined) controller.update(timestampMs);
     renderer.info.reset();
+    passes = 0;
     if (labelVersion !== controller.version) {
       labelVersion = controller.version;
       cardinals.update(projectWorld);
       stars.setMagLimit(magLimit(camera.fov));
     }
     renderer.render(scene, camera);
+    passes++;
   }
 
   return {
@@ -137,12 +155,25 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
       eqjGroup.add(stars.addTier(tier));
     },
 
+    // Step 0 honours only `stars` and `lines`; M3 adds the other settings.
+    applySettings(settings) {
+      showStars = settings.stars;
+      showLines = settings.lines;
+      updateVisibility();
+    },
+
+    // Lines, equator, marker and cardinals: everything that is not sky or ground.
+    setAnnotations(visible) {
+      showAnnotations = visible;
+      updateVisibility();
+    },
+
     setSelection(selection) {
       marker.set(selection);
     },
 
     pickStar(clientX, clientY) {
-      if (nightFade === 0) return -1; // nothing visible to pick by day
+      if (nightFade === 0 || !showStars) return -1; // nothing visible to pick
       const rect = canvas.getBoundingClientRect();
       eqjToClip
         .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
@@ -175,7 +206,48 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
 
     stats() {
       const { calls, triangles, points } = renderer.info.render;
-      return { calls, triangles, points };
+      return { calls, triangles, points, passes };
+    },
+
+    // Test-only: displayed (encoded) values, 0..1, over a disc given in CSS px.
+    sample(x, y, radiusCssPx) {
+      render();
+      const gl = renderer.getContext();
+      const ratio = renderer.getPixelRatio();
+      const cx = x * ratio;
+      const cy = gl.drawingBufferHeight - y * ratio; // GL rows run bottom-up
+      const radius = Math.max(radiusCssPx * ratio, Math.SQRT1_2); // at least the pixel under (x, y)
+      const x0 = Math.max(0, Math.floor(cx - radius));
+      const y0 = Math.max(0, Math.floor(cy - radius));
+      const w = Math.min(gl.drawingBufferWidth, Math.ceil(cx + radius)) - x0;
+      const h = Math.min(gl.drawingBufferHeight, Math.ceil(cy + radius)) - y0;
+      const sum = { r: 0, g: 0, b: 0, lum: 0, peak: 0 };
+      if (w <= 0 || h <= 0) return sum;
+      const pixels = new Uint8Array(w * h * 4);
+      gl.readPixels(x0, y0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      let n = 0;
+      for (let i = 0; i < w * h; i++) {
+        const dx = x0 + (i % w) + 0.5 - cx;
+        const dy = y0 + Math.floor(i / w) + 0.5 - cy;
+        if (dx * dx + dy * dy > radius * radius) continue;
+        const r = pixels[4 * i] / 255;
+        const g = pixels[4 * i + 1] / 255;
+        const b = pixels[4 * i + 2] / 255;
+        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        sum.r += r;
+        sum.g += g;
+        sum.b += b;
+        sum.lum += lum;
+        sum.peak = Math.max(sum.peak, lum);
+        n++;
+      }
+      if (n) {
+        sum.r /= n;
+        sum.g /= n;
+        sum.b /= n;
+        sum.lum /= n;
+      }
+      return sum;
     },
 
     // Test-only: reads the frame in the same task as the draw, before the buffer is discarded.

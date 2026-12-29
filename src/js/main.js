@@ -1,5 +1,5 @@
 // Composition root: wires maths, data, state, renderer and UI together.
-import { applyMat3, worldToAzAlt } from './astro/frames.js';
+import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
 import { CONSTELLATION_LINES } from './data/constellation-lines.js';
 import { loadStarCatalog } from './data/star-catalog.js';
@@ -7,12 +7,11 @@ import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
 import { createSkyRenderer } from './render/sky-renderer.js';
 import { createClock } from './state/clock.js';
 import { defaultObserver } from './state/default-observer.js';
+import { DEFAULT_SETTINGS } from './state/settings.js';
 import { createStore } from './state/store.js';
 import { parseUrlState } from './state/url-state.js';
 import { installTestHook } from './test-hook.js';
-import { initInspector } from './ui/inspector.js';
-import { initLocationPanel } from './ui/location-panel.js';
-import { initSearch } from './ui/search.js';
+import { initUi } from './ui/index.js';
 
 async function init() {
   const url = parseUrlState(window.location.search);
@@ -23,6 +22,7 @@ async function init() {
     locationSource: fromUrl ? 'url' : 'default',
     time: { anchorUtcMs: now, anchorRealMs: now, rate: 1 },
     selection: null,
+    settings: Object.freeze({ ...DEFAULT_SETTINGS, ...url.settings }),
   });
   const clock = createClock(store);
   if (url.utcMs !== undefined) clock.setUtc(url.utcMs, url.rate ?? 0);
@@ -31,13 +31,21 @@ async function init() {
   const catalog = await loadStarCatalog({ baseUrl: import.meta.env.BASE_URL });
   const catalogReadyMs = performance.now();
 
+  // Shared, live object: consumers read it when they are about to animate.
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const motion = { reduced: reducedMotion.matches, frozen: url.test === true };
+  reducedMotion.addEventListener('change', (e) => { motion.reduced = e.matches; });
+
   const sky = createSkyModel();
+  let ui = null;
   const view = createSkyRenderer({
     canvas: document.getElementById('c'),
     catalog,
     lines: CONSTELLATION_LINES,
     labelRoot: document.getElementById('sky-labels'),
+    motion,
     onTap(x, y) {
+      if (ui?.onTap(x, y)) return;
       const index = view.pickStar(x, y);
       if (index >= 0) store.set({ selection: { kind: 'star', index } });
     },
@@ -56,24 +64,27 @@ async function init() {
   }
   tick(); // UI callbacks below need a valid sky before the first frame
 
-  const pos = [0, 0, 0];
-  const azAlt = [0, 0];
-  function horizontalOf(index) {
-    catalog.positionOf(index, pos);
-    return worldToAzAlt(applyMat3(sky.state.eqjToWorld, pos, pos), azAlt);
-  }
+  // Direction helpers for the UI; neither modifies its input vector.
+  const rotated = [0, 0, 0];
+  const horizontal = (eqj, out) => worldToAzAlt(applyMat3(sky.state.eqjToWorld, eqj, rotated), out);
+  const ofDate = (eqj, out) => vecToRaDec(applyMat3(sky.state.eqjToEqd, eqj, rotated), out);
 
+  // Subscribed before initUi, so saved preferences it applies reach the renderer.
+  store.subscribe(['settings'], (s) => view.applySettings(s.settings));
   store.subscribe(['selection'], (s) => view.setSelection(s.selection));
-  initInspector({ store, catalog, altitudeOf: (index) => horizontalOf(index)[1] });
-  initSearch({
+  view.applySettings(store.get().settings);
+  ui = initUi({
+    store,
+    clock,
     catalog,
-    onPick(index) {
-      store.set({ selection: { kind: 'star', index } });
-      const [az, alt] = horizontalOf(index);
-      if (alt > 0) view.camera.setView({ az, alt });
-    },
+    view,
+    url,
+    sky: sky.state,
+    motion,
+    horizontal,
+    ofDate,
+    autoDetect: !fromUrl,
   });
-  initLocationPanel({ store, clock, autoDetect: !fromUrl });
 
   const camera = {};
   let wasNarrow = false;
@@ -100,18 +111,18 @@ async function init() {
     installTestHook({ store, clock, sky, view, catalog, ready, epochYears: () => epochYears });
   }
 
-  function frame() {
+  function frame(timestampMs) {
     requestAnimationFrame(frame);
     tick();
     updateDeepTier();
-    view.render();
+    view.render(timestampMs);
     if (frames < 2) {
       frames++;
       if (frames === 1) firstFrameMs = performance.now();
       else markReady({ catalogReadyMs, firstFrameMs });
     }
   }
-  frame();
+  requestAnimationFrame(frame);
 }
 
 init().catch((error) => {

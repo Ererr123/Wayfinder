@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createStore } from '../../src/js/state/store.js';
 import { createClock } from '../../src/js/state/clock.js';
 import { parseUrlState } from '../../src/js/state/url-state.js';
+import { DEFAULT_SETTINGS, sanitizeSettings, updateSettings } from '../../src/js/state/settings.js';
 
 test('store notifies only for listed keys that changed', () => {
   const store = createStore({ lat: 40, lon: -105, selection: null });
@@ -45,6 +46,7 @@ test('URL state parses the documented parameters', () => {
   const s = parseUrlState('?lat=40&lon=-105&t=2026-12-16T07:00:00Z&rate=0&az=-90&alt=25&fov=70&test=1');
   assert.deepEqual(s, {
     lat: 40, lon: -105, utcMs: Date.UTC(2026, 11, 16, 7), rate: 0, az: 270, alt: 25, fov: 70, test: true,
+    settings: {},
   });
 });
 
@@ -58,7 +60,38 @@ test('URL instants are UTC unless an offset is given', () => {
 
 test('absent or invalid URL values are undefined', () => {
   const bad = parseUrlState('?lat=91&lon=&t=yesterday&rate=abc&alt=200&test=0');
-  assert.ok(Object.values(bad).every((v) => v === undefined), JSON.stringify(bad));
+  const { settings, ...rest } = bad;
+  assert.deepEqual(settings, {});
+  assert.ok(Object.values(rest).every((v) => v === undefined), JSON.stringify(bad));
   assert.equal(parseUrlState('?t=2026-02-30T00:00:00Z').utcMs, undefined);
   assert.equal(parseUrlState('').az, undefined);
+});
+
+test('sanitizeSettings drops unknown keys and invalid values', () => {
+  assert.deepEqual(
+    sanitizeSettings({ bortle: 9, stars: false, magnitudeLimit: null, lines: 1, nope: true }),
+    { bortle: 9, stars: false, magnitudeLimit: null },
+  );
+  assert.deepEqual(sanitizeSettings({ bortle: 2.5, magnitudeLimit: 9 }), {});
+  assert.deepEqual(sanitizeSettings(null), {});
+});
+
+test('updateSettings replaces the object and stays quiet on a no-op', () => {
+  const store = createStore({ settings: DEFAULT_SETTINGS });
+  let calls = 0;
+  store.subscribe(['settings'], () => calls++);
+  updateSettings(store, { bortle: 3, junk: 1 });
+  assert.equal(calls, 0);
+  updateSettings(store, { nightVision: true });
+  assert.equal(calls, 1);
+  assert.equal(store.get().settings.nightVision, true);
+  assert.equal(DEFAULT_SETTINGS.nightVision, false);
+});
+
+test('URL settings hold only present, valid keys', () => {
+  assert.deepEqual(
+    parseUrlState('?bortle=7&atmosphere=0&bloom=1&magnitudeLimit=4.5&nightVision=1').settings,
+    { bortle: 7, atmosphere: false, bloom: true, magnitudeLimit: 4.5, nightVision: true },
+  );
+  assert.deepEqual(parseUrlState('?bortle=10&stars=yes&magnitudeLimit=').settings, {});
 });

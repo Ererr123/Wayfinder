@@ -1,4 +1,5 @@
 import { daysInMonth, lmtToUtcMs } from '../astro/time.js';
+import { DEFAULT_SETTINGS, sanitizeSettings } from './settings.js';
 
 const ISO = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d)(\.\d+)?)?)?(Z|[+-]\d\d:?\d\d)?$/i;
 
@@ -28,6 +29,20 @@ function parseInstant(raw) {
   return lmtToUtcMs(year, month, day, hour, min, 0) + sec * 1000 + fraction - offsetMin * 60000;
 }
 
+// Only keys present and valid, so saved preferences can rank below the URL but above defaults.
+function parseSettings(params) {
+  const raw = {};
+  for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
+    if (typeof fallback === 'boolean') {
+      const flag = params.get(key);
+      if (flag === '0' || flag === '1') raw[key] = flag === '1';
+    } else {
+      raw[key] = num(params, key);
+    }
+  }
+  return sanitizeSettings(raw);
+}
+
 export function parseUrlState(searchString) {
   const p = new URLSearchParams(searchString);
   const az = num(p, 'az');
@@ -40,5 +55,6 @@ export function parseUrlState(searchString) {
     alt: num(p, 'alt', -90, 90),
     fov: num(p, 'fov', 1, 179),
     test: p.get('test') === '1' ? true : undefined,
+    settings: parseSettings(p),
   };
 }
