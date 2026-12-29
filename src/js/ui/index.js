@@ -1,7 +1,7 @@
 // Single boundary between the composition root and the interface.
 import { createTimeModes } from '../astro/time-modes.js';
 import { DEFAULT_SETTINGS, updateSettings } from '../state/settings.js';
-import { el } from './dom.js';
+import { el, setText } from './dom.js';
 import { initHelp } from './help.js';
 import { initInspector } from './inspector.js';
 import { initLayers } from './layers.js';
@@ -15,6 +15,7 @@ import { initTimeBar } from './time-bar.js';
 
 const ZOOM_STEP = 1.25;
 const PAN_DIVISIONS = 12;
+const ENLARGE_PAUSE_COS = Math.cos((5 * Math.PI) / 180);
 // Fraction of the screen height where a chosen object lands: above the sheet on phones.
 const PHONE_AIM = 0.25;
 const PHONE_SHEET_TOP = 0.45;
@@ -64,10 +65,12 @@ function installNightFilter() {
   document.body.append(svg);
 }
 
-// ctx: { store, clock, catalog, objects, view, url, sky, motion, horizontal, ofDate, autoDetect }
+// ctx: { store, clock, catalog, objects, view, url, sky, motion, horizontal, ofDate, autoDetect, ephemeris? }
 // Returns { onTap(x, y) }; true means the tap was consumed and must not pick a star.
 export function initUi(ctx) {
-  const { store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect } = ctx;
+  const {
+    store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris,
+  } = ctx;
   const root = document.getElementById('ui');
   const page = document.documentElement;
   const mobile = window.matchMedia('(max-width: 599px)');
@@ -91,14 +94,7 @@ export function initUi(ctx) {
   root.append(el('header', { id: 'topbar' },
     searchButton, el('div', {}, locationButton, layersButton)));
 
-  const timeBar = initTimeBar({ root, store, clock, modes, overlays, mobile });
-  initInspector({ root, store, clock, objects, sky, horizontal, ofDate, modes });
-  initLayers({ root, opener: layersButton, store, overlays });
-  initLocation({
-    root, opener: locationButton, store, overlays, prefs, autoDetect: autoDetect && !hasPlace,
-  });
-
-  // ── Looking at things ─────────────────────────────────────────────────────
+  const view0 = {};
   const azAlt = [0, 0];
   // Turns to a J2000 direction; false, without moving, when it is below the horizon.
   function aim(vector, fov = null) {
@@ -109,10 +105,62 @@ export function initUi(ctx) {
     return true;
   }
 
+  const timeBar = initTimeBar({ root, store, clock, modes, overlays, mobile });
+  initInspector({
+    root,
+    store,
+    clock,
+    objects,
+    sky,
+    horizontal,
+    ofDate,
+    modes,
+    getFov: () => view.camera.getView(view0).fov,
+    onZoomTo: (selection, fov) => {
+      const vector = objects.position(selection, [0, 0, 0]);
+      if (vector) aim(vector, fov);
+    },
+  });
+  initLayers({ root, opener: layersButton, store, overlays });
+  initLocation({
+    root, opener: locationButton, store, overlays, prefs, autoDetect: autoDetect && !hasPlace,
+  });
+
+  const enlargeNote = el('p', { id: 'enlarge-note', 'aria-live': 'polite' });
+  enlargeNote.hidden = true;
+  root.append(enlargeNote);
+
+  function moonNearSun() {
+    if (!ephemeris?.byId) return false;
+    const moon = ephemeris.byId('moon');
+    const sun = ephemeris.byId('sun');
+    if (!moon || !sun || moon.distAu <= 0 || sun.distAu <= 0) return false;
+    const dot = moon.pos[0] * sun.pos[0] + moon.pos[1] * sun.pos[1] + moon.pos[2] * sun.pos[2];
+    return dot > ENLARGE_PAUSE_COS;
+  }
+
+  function syncEnlargeNote() {
+    const on = Boolean(store.get().settings?.enlargeBodies);
+    enlargeNote.hidden = !on;
+    if (!on) return;
+    setText(enlargeNote, moonNearSun()
+      ? 'Moon and planets enlarged 4× (paused near Sun)'
+      : 'Moon and planets enlarged 4×');
+  }
+
+  store.subscribe(['settings', 'time', 'lat', 'lon'], syncEnlargeNote);
+  syncEnlargeNote();
+  if (ephemeris?.byId) {
+    setInterval(() => {
+      if (store.get().settings?.enlargeBodies) syncEnlargeNote();
+    }, 1000);
+  }
+
+  // ── Looking at things ─────────────────────────────────────────────────────
   function choose(selection) {
     store.set({ selection });
     const vector = objects.position(selection, [0, 0, 0]);
-    if (vector) aim(vector, objects.get(selection.kind).framingFov?.(selection.id) ?? null);
+    if (vector) aim(vector);
   }
 
   // On a phone the sheet must not cover what was just tapped.
@@ -136,7 +184,6 @@ export function initUi(ctx) {
   }
   const zen = () => page.hasAttribute('data-zen');
 
-  const view0 = {};
   const pan = (dAz, dAlt) => {
     const step = view.camera.getView(view0).fov / PAN_DIVISIONS;
     view.camera.panBy(dAz * step, dAlt * step);

@@ -90,7 +90,9 @@ the night-sky and light-pollution glow for each Bortle class, the glow that
 stands in for multiple scattering, the star halos and spikes and the twinkling
 are artistic choices, as are the Sun's colour when low and the glare around it. So are the lift of up to 2
 times for stars around magnitude 3, the exaggerated colour of star halos and the
-exposure that rises as you zoom in. The treeline is invented.
+exposure that rises as you zoom in. The treeline is invented. Before about 1600
+and after about 2100, uncertainty in ΔT means Moon positions and eclipse tracks
+may drift by arcminutes or more.
 
 ## Network use
 

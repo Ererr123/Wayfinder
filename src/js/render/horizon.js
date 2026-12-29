@@ -54,9 +54,9 @@ export function createHorizon() {
       object.geometry = on ? wooded : flat;
     },
     // Follows the light of the sky as a dim share of it; with no air there is no skylight.
-    setLight(sunAltDeg, bortle, atmosphere) {
+    setLight(sunAltDeg, bortle, atmosphere, moonZenith = 0) {
       const l = atmosphere
-        ? Math.max(0.006, 0.25 * nightLuminance(90, bortle) + 0.12 * twilightZenith(sunAltDeg))
+        ? Math.max(0.006, 0.25 * nightLuminance(90, bortle) + 0.12 * twilightZenith(sunAltDeg) + 0.12 * moonZenith)
         : 0.006;
       material.color.setRGB(l, l, l);
     },

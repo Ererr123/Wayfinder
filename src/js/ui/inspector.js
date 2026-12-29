@@ -8,9 +8,24 @@ import { formatInstant, formatRow } from './format.js';
 const TICK_MS = 250;
 const CONSTELLATION_NAMES = new Map(CONSTELLATIONS.map((c) => [c.abbr, c.name]));
 
-export function initInspector({ root, store, clock, objects, sky, horizontal, ofDate, modes }) {
+export function initInspector({
+  root, store, clock, objects, sky, horizontal, ofDate, modes, getFov, onZoomTo,
+}) {
   const title = el('h2', { id: 'star-name' });
   const also = el('p', { id: 'info-also', class: 'muted' });
+  const zoomBtn = el('button', {
+    type: 'button',
+    id: 'info-zoom',
+    onclick: () => {
+      const { selection } = store.get();
+      if (!selection || !onZoomTo) return;
+      const targetFov = objects.get(selection.kind)?.framingFov?.(selection.id);
+      if (!Number.isFinite(targetFov)) return;
+      onZoomTo(selection, targetFov);
+      syncZoom();
+    },
+  }, 'Zoom to');
+  zoomBtn.hidden = true;
   const notice = el('p', { id: 'info-notice', class: 'notice' });
   const close = el('button', {
     type: 'button', id: 'info-close', class: 'close', 'aria-label': 'Close',
@@ -28,7 +43,7 @@ export function initInspector({ root, store, clock, objects, sky, horizontal, of
     'Rise and set allow for 34\' of refraction. Altitude does not.');
   const element = el('aside', {
     id: 'info-panel', class: 'surface', role: 'region', 'aria-label': 'Selected object',
-  }, close, title, also, notice, object.node, position.node, events.node, footer);
+  }, close, title, also, zoomBtn, notice, object.node, position.node, events.node, footer);
   element.hidden = true;
   root.append(element);
 
@@ -96,6 +111,35 @@ export function initInspector({ root, store, clock, objects, sky, horizontal, of
   }
 
   let shownAt = 0;
+  let currentTitle = '';
+  let currentAltitude = null;
+  let lastCanZoom = false;
+
+  function syncZoom() {
+    const { selection } = store.get();
+    if (!selection || !getFov || !onZoomTo) {
+      if (lastCanZoom || !zoomBtn.hidden) {
+        zoomBtn.hidden = true;
+        lastCanZoom = false;
+      }
+      return;
+    }
+    const targetFov = objects.get(selection.kind)?.framingFov?.(selection.id);
+    const fov = getFov();
+    const canZoom = Number.isFinite(targetFov)
+      && Number.isFinite(fov)
+      && fov > targetFov + 1e-3
+      && currentAltitude !== null
+      && currentAltitude > 0;
+    if (canZoom !== lastCanZoom || zoomBtn.hidden === canZoom) {
+      zoomBtn.hidden = !canZoom;
+      lastCanZoom = canZoom;
+    }
+    if (canZoom) {
+      const label = `Zoom to ${currentTitle}`;
+      if (zoomBtn.getAttribute('aria-label') !== label) zoomBtn.setAttribute('aria-label', label);
+    }
+  }
 
   function refresh() {
     shownAt = performance.now();
@@ -104,17 +148,25 @@ export function initInspector({ root, store, clock, objects, sky, horizontal, of
     const info = objects.describe(selection, env);
     element.hidden = !info;
     root.toggleAttribute('data-inspector', Boolean(info));
-    if (!info) return;
+    if (!info) {
+      currentTitle = '';
+      currentAltitude = null;
+      syncZoom();
+      return;
+    }
 
     const source = objects.get(selection.kind);
-    setText(title, info.title.name);
+    currentTitle = info.title.name;
+    setText(title, currentTitle);
     setText(also, info.title.also.join(' · '));
     also.hidden = info.title.also.length === 0;
     const shared = sharedRows(source, selection.id);
+    currentAltitude = shared.altitude;
     const below = shared.altitude !== null && shared.altitude < 0;
     const text = [below ? 'Below the horizon' : null, info.notice].filter(Boolean).join('. ');
     setText(notice, text);
     notice.hidden = !text;
+    syncZoom();
 
     const [constellation, ...rest] = shared.rows;
     fill(object, [...(constellation ? [constellation] : []),
@@ -133,6 +185,7 @@ export function initInspector({ root, store, clock, objects, sky, horizontal, of
   });
   setInterval(() => {
     if (element.hidden) return;
+    syncZoom();
     const interval = Math.abs(store.get().time.rate) > 10 ? TICK_MS : 1000;
     if (performance.now() - shownAt >= interval - 20) refresh();
   }, TICK_MS);

@@ -2,6 +2,13 @@ import { daysInMonth, lmtToUtcMs } from '../astro/time.js';
 import { DEFAULT_SETTINGS, sanitizeSettings } from './settings.js';
 
 const ISO = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d)(\.\d+)?)?)?(Z|[+-]\d\d:?\d\d)?$/i;
+const SELECT = /^([a-z][a-z0-9_-]{0,31}):([^\s:]{1,128})$/i;
+
+function parseSelect(raw) {
+  if (typeof raw !== 'string') return undefined;
+  const m = SELECT.exec(raw);
+  return m ? `${m[1]}:${m[2]}` : undefined;
+}
 
 function num(params, key, min = -Infinity, max = Infinity) {
   const raw = params.get(key);
@@ -53,7 +60,8 @@ export function parseUrlState(searchString) {
     rate: num(p, 'rate'),
     az: az === undefined ? undefined : ((az % 360) + 360) % 360,
     alt: num(p, 'alt', -90, 90),
-    fov: num(p, 'fov', 1, 179),
+    fov: num(p, 'fov', 0.1, 179),
+    select: parseSelect(p.get('select')),
     test: p.get('test') === '1' ? true : undefined,
     settings: parseSettings(p),
   };

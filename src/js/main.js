@@ -1,8 +1,10 @@
 // Composition root: wires maths, data, state, renderer and UI together.
+import { createEphemeris } from './astro/ephemeris.js';
 import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
 import { CONSTELLATION_LINES } from './data/constellation-lines.js';
 import { loadStarCatalog } from './data/star-catalog.js';
+import { createBodySource } from './objects/body-source.js';
 import { createObjectRegistry } from './objects/registry.js';
 import { createStarSource } from './objects/star-source.js';
 import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
@@ -14,6 +16,8 @@ import { createStore } from './state/store.js';
 import { parseUrlState } from './state/url-state.js';
 import { installTestHook } from './test-hook.js';
 import { initUi } from './ui/index.js';
+
+const FOLLOW_FOV_DEG = 10;
 
 async function init() {
   const url = parseUrlState(window.location.search);
@@ -32,7 +36,8 @@ async function init() {
 
   const catalog = await loadStarCatalog({ baseUrl: import.meta.env.BASE_URL });
   const catalogReadyMs = performance.now();
-  const objects = createObjectRegistry([createStarSource(catalog)]);
+  const ephemeris = createEphemeris();
+  const objects = createObjectRegistry([createBodySource(ephemeris), createStarSource(catalog)]);
 
   // Shared, live object: consumers read it when they are about to animate.
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -45,6 +50,8 @@ async function init() {
     canvas: document.getElementById('c'),
     catalog,
     positionOf: objects.position,
+    ephemeris,
+    objects,
     lines: CONSTELLATION_LINES,
     labelRoot: document.getElementById('sky-labels'),
     motion,
@@ -60,28 +67,59 @@ async function init() {
   function tick() {
     const utc = clock.utcMs();
     const s = store.get();
+    // Update ephemeris before sky consumers so discs, eclipse light and moonlight stay in sync.
+    const bodiesChanged = ephemeris.update(utc, s.lat, s.lon);
     if (sky.update(utc, s.lat, s.lon)) view.applySky(sky.state);
+    if (bodiesChanged) view.bodiesMoved();
     if (catalog.setEpoch(sky.state.yearsSinceJ2000)) {
       epochYears = sky.state.yearsSinceJ2000;
       view.starsMoved();
     }
   }
-  tick(); // UI callbacks below need a valid sky before the first frame
+  tick(); // UI callbacks below need a valid sky and ephemeris before the first frame
 
   // Direction helpers for the UI; neither modifies its input vector.
   const rotated = [0, 0, 0];
   const horizontal = (eqj, out) => worldToAzAlt(applyMat3(sky.state.eqjToWorld, eqj, rotated), out);
   const ofDate = (eqj, out) => vecToRaDec(applyMat3(sky.state.eqjToEqd, eqj, rotated), out);
 
+  // Auto-follow state: preallocated outputs so following allocates nothing per frame.
+  const followVec = [0, 0, 0];
+  const followAzAlt = [0, 0];
+  const followOut = { az: 0, alt: 0 };
+  const followScreen = { x: 0, y: 0, onScreen: false };
+  let followArmed = false;
+  let wasFollowing = false;
+
+  function followTarget() {
+    const sel = store.get().selection;
+    if (!sel || !objects.position(sel, followVec)) return null;
+    horizontal(followVec, followAzAlt);
+    followOut.az = followAzAlt[0];
+    followOut.alt = followAzAlt[1];
+    return followOut;
+  }
+
   // Subscribed before initUi, so saved preferences it applies reach the renderer.
   store.subscribe(['settings'], (s) => view.applySettings(s.settings));
-  store.subscribe(['selection'], (s) => view.setSelection(s.selection));
+  store.subscribe(['selection'], (s) => {
+    view.setSelection(s.selection);
+    if (!s.selection) {
+      view.camera.follow(null);
+      followArmed = false;
+      wasFollowing = false;
+    } else {
+      followArmed = true;
+      wasFollowing = false;
+    }
+  });
   view.applySettings(store.get().settings);
   ui = initUi({
     store,
     clock,
     catalog,
     objects,
+    ephemeris,
     view,
     url,
     sky: sky.state,
@@ -90,6 +128,12 @@ async function init() {
     ofDate,
     autoDetect: !fromUrl,
   });
+
+  if (url.select) {
+    objects.resolve(url.select).then((selection) => {
+      if (selection && !store.get().selection) store.set({ selection });
+    });
+  }
 
   const camera = {};
   let wasNarrow = false;
@@ -106,6 +150,25 @@ async function init() {
     }
   }
 
+  function updateFollow() {
+    if (wasFollowing && !view.camera.following) {
+      // User dragged or panned: stop following until another object is selected.
+      followArmed = false;
+      wasFollowing = false;
+      return;
+    }
+    if (!followArmed || view.camera.following) return;
+    if (view.camera.getView(camera).fov >= FOLLOW_FOV_DEG) return;
+    const sel = store.get().selection;
+    if (!sel || !objects.position(sel, followVec)) return;
+    horizontal(followVec, followAzAlt);
+    view.project(followAzAlt[0], followAzAlt[1], followScreen);
+    if (followScreen.onScreen) {
+      view.camera.follow(followTarget);
+      wasFollowing = true;
+    }
+  }
+
   window.addEventListener('resize', view.resize);
 
   let frames = 0;
@@ -113,13 +176,14 @@ async function init() {
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
-    installTestHook({ store, clock, sky, view, catalog, objects, ready, epochYears: () => epochYears });
+    installTestHook({ store, clock, sky, view, catalog, objects, ephemeris, ready, epochYears: () => epochYears });
   }
 
   function frame(timestampMs) {
     requestAnimationFrame(frame);
     tick();
     updateDeepTier();
+    updateFollow();
     view.render(timestampMs);
     if (frames < 2) {
       frames++;

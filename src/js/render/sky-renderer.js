@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { buildTwilightCurve, sunTransmittance } from '../astro/atmosphere.js';
-import { azAltToWorld } from '../astro/frames.js';
-import { drawnMagLimit, milkyWayGain, twilightLimitOffset } from '../astro/night-sky.js';
+import { buildTwilightCurve, sunTransmittance, twilightZenith } from '../astro/atmosphere.js';
+import { earthShadow, eclipseFactor, equivalentSunAlt, obscuration } from '../astro/eclipse.js';
+import { applyMat3, azAltToWorld } from '../astro/frames.js';
+import { milkyWayFactor, moonLoss, moonSkyBrightness, moonZenithLuminance } from '../astro/moonlight.js';
+import { drawnMagLimit, milkyWayGain, nakedEyeLimit, nightLuminance, twilightLimitOffset } from '../astro/night-sky.js';
 import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
@@ -9,7 +11,9 @@ import { createHorizon } from './horizon.js';
 import { createConstellationLines, createEquator } from './lines.js';
 import { magLimit } from './mag-limit.js';
 import { createMilkyWay, milkyWayStrength } from './milky-way.js';
-import { pickStar } from './picking.js';
+import { createMoon } from './moon.js';
+import { pick as pickObjects } from './picking.js';
+import { createPlanets } from './planets.js';
 import { createFullscreen, createPost } from './post.js';
 import { createSelectionMarker } from './selection-marker.js';
 import { createSkyDome } from './sky-dome.js';
@@ -20,6 +24,26 @@ import { createSun } from './sun.js';
 
 const PICK_RADIUS_MOUSE = 14;
 const PICK_RADIUS_TOUCH = 24;
+const RAD_TO_DEG = 180 / Math.PI;
+const ENLARGE_SEP_DEG = 5;
+const MIE_FOV_WIDE = 40;
+const MIE_FOV_NARROW = 3;
+const MIE_NARROW_SCALE = 0.25;
+
+// Solar-filter Mie dimming: 1 at fov >= 40, down to 0.25 at fov <= 3, linear in ln(fov).
+function solarFilterMie(fovDeg) {
+  const t = Math.max(0, Math.min(1,
+    (Math.log(Math.max(0.01, fovDeg)) - Math.log(MIE_FOV_NARROW))
+    / (Math.log(MIE_FOV_WIDE) - Math.log(MIE_FOV_NARROW))));
+  return MIE_NARROW_SCALE + (1 - MIE_NARROW_SCALE) * t;
+}
+
+function angleBetween(a, b) {
+  const cx = a[1] * b[2] - a[2] * b[1];
+  const cy = a[2] * b[0] - a[0] * b[2];
+  const cz = a[0] * b[1] - a[1] * b[0];
+  return Math.atan2(Math.hypot(cx, cy, cz), a[0] * b[0] + a[1] * b[1] + a[2] * b[2]);
+}
 
 // Matrices from astro/ are row-major, which is also Matrix4.set's argument order.
 function setRotation(object, m) {
@@ -32,7 +56,9 @@ function setRotation(object, m) {
   object.matrixWorldNeedsUpdate = true;
 }
 
-export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoot, motion, onTap }) {
+export function createSkyRenderer({
+  canvas, catalog, positionOf, ephemeris = null, objects = null, lines, labelRoot, motion, onTap,
+}) {
   // The canvas only receives the final full-screen pass; the scene target does the MSAA.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
   renderer.setClearColor(0x000000, 1);
@@ -44,30 +70,43 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
   const fullscreen = createFullscreen(renderer);
   const post = createPost(renderer, fullscreen);
   const skyView = createSkyView(renderer, fullscreen);
+  const moonSkyView = createSkyView(renderer, fullscreen);
   const curve = buildTwilightCurve();
   const milkyWay = createMilkyWay(renderer, fullscreen);
   canvas.addEventListener('webglcontextrestored', () => {
     skyView.invalidate();
+    moonSkyView.invalidate();
     milkyWay.invalidate();
   });
 
   const gl = renderer.getContext();
-  const dome = createSkyDome(skyView.texture, skyView.encoded);
-  const stars = createStarLayer(catalog.tiers, gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1]);
+  const maxPointSize = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
+  const dome = createSkyDome(skyView.texture, skyView.encoded, moonSkyView.texture, moonSkyView.encoded);
+  const stars = createStarLayer(catalog.tiers, maxPointSize);
   const figures = createConstellationLines(catalog, lines);
   const equator = createEquator();
   const sun = createSun();
+  const moon = createMoon();
+  const planets = createPlanets(maxPointSize);
   const horizon = createHorizon();
-  const marker = createSelectionMarker(positionOf);
+  let enlargeActive = false;
+  function markerPositionOf(selection, out) {
+    // Follow enlarged Galilean moon offsets when enlargeBodies is active.
+    if (selection.kind === 'body' && enlargeActive && planets.drawnPosition(selection.id, out)) {
+      return out;
+    }
+    return positionOf(selection, out);
+  }
+  const marker = createSelectionMarker(markerPositionOf);
   const cardinals = createCardinals(labelRoot);
 
-  // J2000 data rides eqjGroup; of-date data rides eqdGroup.
+  // J2000 data (including all Solar System bodies) rides eqjGroup; of-date data rides eqdGroup.
   const eqjGroup = new THREE.Object3D();
   const eqdGroup = new THREE.Object3D();
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
-  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, marker.object);
-  eqdGroup.add(equator.object, sun.object);
+  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, sun.object, moon.object, planets.points, planets.discs, marker.object);
+  eqdGroup.add(equator.object);
   scene.add(dome.object, eqjGroup, eqdGroup, horizon.object);
 
   let width = 1;
@@ -100,19 +139,40 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     return out;
   }
 
+  // Wrapped star pick sets (reused without allocation per tap).
+  const starPickSets = catalog.tiers.map((t) => ({
+    kind: 'star', offset: t.offset, count: t.count, pos: t.pos, mag: t.mag,
+    radius: null, priority: 0, extinction: true,
+  }));
+  const bodyPickClone = {
+    kind: 'body', ids: null, offset: 0, count: 0,
+    pos: new Float32Array(0), mag: new Float32Array(0), radius: new Float32Array(0),
+    priority: -6, extinction: true,
+  };
+  const activePickSets = [];
+
   let settings = DEFAULT_SETTINGS;
   let passes = 0;
   let showAnnotations = true;
-  let dirty = true; // star limits and Sun size need recomputing
+  let dirty = true; // star limits and disc sizes need recomputing
   let sunAlt = -90;
-  let moonlight = 1; // M5: share of the Milky Way the Moon leaves
+  let eqSunAlt = -90;
+  let moonAltDeg = -90;
+  let moonActive = false;
+  let mwMoonFactor = 1;
   let limit = 6.5;
+
   const sunWorld = [0, -1, 0];
+  const moonWorld = [0, -1, 0];
   const transmitted = [1, 1, 1];
   const discColor = [0, 0, 0];
   const glareColor = [0, 0, 0];
   const halo = { hue: [0, 0, 0], glow: 0, dim: 0 };
-  const limitInput = { fovLimit: 6.5, bortle: 3, sunAltDeg: -90, cap: null, atmosphere: true };
+  const limitInput = { fovLimit: 6.5, bortle: 3, sunAltDeg: -90, cap: null, atmosphere: true, moonDrop: 0 };
+  const lightInfo = { moonZenith: 0, moonDrop: 0, obscuration: 0, equivalentSunAlt: -90 };
+  const shadowTmp = { axisDistKm: 0, umbraKm: 0, penumbraKm: 0 };
+  const noMoonDir = [1, 0, 0];
+  const discInfoTmp = { radiusPx: 0, pointWeight: 0, pos: null, angRadius: 0 };
 
   function resize() {
     width = window.innerWidth || 1;
@@ -122,10 +182,12 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     renderer.setSize(width, height);
     post.resize(renderer.domElement.width, renderer.domElement.height, ratio);
     stars.setPixelRatio(ratio);
+    planets.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     labelVersion = -1;
+    dirty = true;
   }
   resize();
 
@@ -140,26 +202,151 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     milkyWay.setVisible(settings.milkyWay);
   }
 
-  // Everything that follows from the Sun's altitude and the settings.
+  function syncBodyVisuals() {
+    if (!ephemeris) return;
+    const sunBody = ephemeris.byId('sun');
+    const moonBody = ephemeris.byId('moon');
+    const air = settings.atmosphere;
+
+    if (moonBody && moonBody.distAu > 0) {
+      applyMat3(eqjToWorld, moonBody.pos, moonWorld);
+      moonAltDeg = Math.asin(Math.max(-1, Math.min(1, moonWorld[1]))) * RAD_TO_DEG;
+    } else {
+      moonWorld[0] = 0; moonWorld[1] = -1; moonWorld[2] = 0;
+      moonAltDeg = -90;
+    }
+
+    const sepRad = sunBody && moonBody && sunBody.distAu > 0 && moonBody.distAu > 0
+      ? angleBetween(sunBody.pos, moonBody.pos)
+      : Math.PI;
+    enlargeActive = Boolean(settings.enlargeBodies && sepRad * RAD_TO_DEG >= ENLARGE_SEP_DEG);
+
+    if (moonBody && moonBody.distAu > 0) {
+      moon.setState(moonBody, ephemeris.sunGeoKm, ephemeris.moonGeoKm, enlargeActive, air, sunAlt, lightInfo.obscuration);
+      const chord = 2 * Math.sin(moon.drawnAngRadius * 0.5);
+      stars.setMoon(moonBody.pos, chord);
+      milkyWay.setMoon(moonBody.pos, chord);
+      planets.setMoon(moonBody.pos, chord);
+    } else {
+      moon.setState(null, ephemeris.sunGeoKm, ephemeris.moonGeoKm, false, air, sunAlt, lightInfo.obscuration);
+      stars.setMoon(noMoonDir, -1);
+      milkyWay.setMoon(noMoonDir, -1);
+      planets.setMoon(noMoonDir, -1);
+    }
+
+    planets.update(
+      ephemeris,
+      moonBody,
+      moon.drawnAngRadius,
+      enlargeActive,
+      camera.fov,
+      height,
+      limit,
+      limitInput.fovLimit,
+      air,
+    );
+    marker.moved();
+
+    if (sunBody && sunBody.distAu > 0) {
+      const merc = ephemeris.byId('mercury');
+      const ven = ephemeris.byId('venus');
+      // Transit silhouettes always use true un-enlarged angular radii.
+      sun.setState(
+        sunBody,
+        moonBody, moon.drawnAngRadius,
+        merc, merc ? merc.angRadius : 0,
+        ven, ven ? ven.angRadius : 0,
+        lightInfo.obscuration,
+      );
+    }
+  }
+
+  // Everything that follows from the Sun/Moon altitudes, eclipses, and settings.
   function updateLight() {
     const air = settings.atmosphere;
-    dome.setSun(sunWorld, curve.gain(sunAlt), curve.fill(sunAlt));
-    dome.setNight(settings.bortle, air, sunAlt);
-    horizon.setLight(sunAlt, settings.bortle, air);
-    milkyWay.setStrength(milkyWayStrength(milkyWayGain(settings.bortle), sunAlt, air, moonlight), air);
+    const sunBody = ephemeris?.byId('sun');
+    const moonBody = ephemeris?.byId('moon');
+
+    if (moonBody && moonBody.distAu > 0) {
+      applyMat3(eqjToWorld, moonBody.pos, moonWorld);
+      moonAltDeg = Math.asin(Math.max(-1, Math.min(1, moonWorld[1]))) * RAD_TO_DEG;
+    } else {
+      moonWorld[0] = 0; moonWorld[1] = -1; moonWorld[2] = 0;
+      moonAltDeg = -90;
+    }
+
+    // Solar eclipse geometry (always uses true un-enlarged angular radii).
+    let obscured = 0;
+    if (sunBody && moonBody && sunBody.distAu > 0 && moonBody.distAu > 0) {
+      const sepRad = angleBetween(sunBody.pos, moonBody.pos);
+      obscured = obscuration(sepRad, sunBody.angRadius, moonBody.angRadius);
+      enlargeActive = Boolean(settings.enlargeBodies && sepRad * RAD_TO_DEG >= ENLARGE_SEP_DEG);
+    } else {
+      enlargeActive = Boolean(settings.enlargeBodies);
+    }
+    eqSunAlt = equivalentSunAlt(sunAlt, obscured);
+
+    // Lunar eclipse & moonlight (Krisciunas and Schaefer 1991).
+    let lunarFactor = 1;
+    if (ephemeris && moonBody && moonBody.distAu > 0) {
+      lunarFactor = eclipseFactor(earthShadow(ephemeris.sunGeoKm, ephemeris.moonGeoKm, shadowTmp), moonBody.radiusKm);
+    }
+    // Gate moonlight on sunAlt <= -4 and Moon above horizon so bright moons don't hide Venus/stars in twilight or day.
+    const moonLit = Boolean(air && sunAlt <= -4 && moonAltDeg > 0 && moonBody && moonBody.distAu > 0);
+    const moonNl = moonLit
+      ? moonSkyBrightness(moonAltDeg, moonBody.phaseAngleDeg, lunarFactor)
+      : 0;
+    const nightZenith = nightLuminance(90, settings.bortle);
+    const moonZenith = moonLit ? moonZenithLuminance(nightZenith, moonNl) : 0;
+    const drop = moonLit ? moonLoss(nakedEyeLimit(settings.bortle), nightZenith, moonNl) : 0;
+    mwMoonFactor = moonLit ? milkyWayFactor(nightZenith, moonNl) : 1;
+
+    lightInfo.moonZenith = moonZenith;
+    lightInfo.moonDrop = drop;
+    lightInfo.obscuration = obscured;
+    lightInfo.equivalentSunAlt = eqSunAlt;
+
+    // Solar-eclipse scaling on dome A (gain) and M (fill): S(hEq) / S(h).
+    const sTrue = twilightZenith(sunAlt);
+    const sEq = twilightZenith(eqSunAlt);
+    const sRatio = sTrue > 0 ? sEq / sTrue : 1;
+    dome.setSun(sunWorld, curve.gain(sunAlt) * sRatio, curve.fill(sunAlt) * sRatio);
+    dome.setMieScale(solarFilterMie(camera.fov) * (1 - obscured));
+
+    // Skip Moon dome/horizon contribution when the Sun is above -4 deg or Moon is below horizon.
+    moonActive = Boolean(air && sunAlt <= -4 && moonAltDeg > 0 && moonZenith > 0);
+    if (moonActive) {
+      const sMoon = twilightZenith(moonAltDeg);
+      const mScale = sMoon > 0 ? moonZenith / sMoon : 0;
+      dome.setMoon(moonWorld, curve.gain(moonAltDeg) * mScale, curve.fill(moonAltDeg) * mScale);
+    } else {
+      dome.setMoon(moonWorld, 0, 0);
+    }
+
+    dome.setNight(settings.bortle, air, eqSunAlt);
+    horizon.setLight(eqSunAlt, settings.bortle, air, moonActive ? moonZenith : 0);
+    milkyWay.setStrength(milkyWayStrength(milkyWayGain(settings.bortle), eqSunAlt, air, mwMoonFactor), air);
+
     if (air) sunTransmittance(sunAlt, transmitted);
     else transmitted[0] = transmitted[1] = transmitted[2] = 1;
     // Without air the Sun is a plain white disc wherever it stands.
     sunLight(transmitted, air ? sunAlt : 90, discColor, glareColor, halo);
-    sun.setColor(discColor);
+    // Fade glare & low-Sun halo smoothly to zero as the Moon covers the Sun.
+    const glareVis = 1 - obscured;
+    glareColor[0] *= glareVis;
+    glareColor[1] *= glareVis;
+    glareColor[2] *= glareVis;
+    halo.glow *= glareVis;
+    sun.setColor(discColor, air);
     dome.setSunLight(discColor, glareColor, halo);
-    const fade = air ? THREE.MathUtils.clamp(1 + twilightLimitOffset(sunAlt) / 5, 0, 1) : 1;
+
+    const fade = air ? THREE.MathUtils.clamp(1 + twilightLimitOffset(eqSunAlt) / 5, 0, 1) : 1;
     figures.setNightFade(fade);
     equator.setNightFade(fade);
     dirty = true;
   }
 
-  // Labels and Sun size follow the view; star limits also follow the light, which changes
+  // Labels and disc sizes follow the view; star limits also follow the light, which changes
   // every frame while time runs, so labels are kept out of that path.
   function refresh() {
     const viewChanged = labelVersion !== controller.version;
@@ -167,15 +354,19 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     dirty = false;
     labelVersion = controller.version;
     if (viewChanged) cardinals.update(projectWorld);
-    sun.setView(camera.fov, height, renderer.getPixelRatio());
+    sun.setView(camera.fov);
+    moon.setView(camera.fov);
+    dome.setMieScale(solarFilterMie(camera.fov) * (1 - lightInfo.obscuration));
     milkyWay.setFov(camera.fov);
     limitInput.fovLimit = magLimit(camera.fov);
     limitInput.bortle = settings.bortle;
-    limitInput.sunAltDeg = sunAlt;
+    limitInput.sunAltDeg = eqSunAlt;
     limitInput.cap = settings.magnitudeLimit;
     limitInput.atmosphere = settings.atmosphere;
+    limitInput.moonDrop = settings.atmosphere ? lightInfo.moonDrop : 0;
     limit = drawnMagLimit(limitInput);
     stars.setLimits(limit, limitInput.fovLimit);
+    syncBodyVisuals();
   }
 
   function draw(target) {
@@ -198,6 +389,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     const still = motion?.reduced || motion?.frozen;
     stars.setAir(settings.atmosphere, settings.atmosphere && settings.twinkle && !still);
     if (settings.atmosphere && skyView.update(sunAlt)) passes++;
+    if (moonActive && moonSkyView.update(moonAltDeg)) passes++;
     // Tests need the finished picture at once. Otherwise the first frame goes out without the
     // Milky Way, which follows when its shader is ready.
     const immediate = Boolean(motion?.frozen);
@@ -221,7 +413,6 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
       setRotation(eqjGroup, sky.eqjToWorld);
       setRotation(eqdGroup, sky.eqdToWorld);
       eqjToWorld.set(sky.eqjToWorld);
-      sun.setPosition(sky.sunEqd);
       sunWorld[0] = sky.sunWorld[0];
       sunWorld[1] = sky.sunWorld[1];
       sunWorld[2] = sky.sunWorld[2];
@@ -229,9 +420,14 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
       updateLight();
     },
 
-    // 1 with no Moon in the sky, towards 0 as moonlight drowns the Milky Way.
+    bodiesMoved() {
+      marker.moved();
+      updateLight();
+    },
+
+    // Kept for backwards compatibility with older callers.
     setMoonlight(gain) {
-      moonlight = gain;
+      mwMoonFactor = gain;
       updateLight();
     },
 
@@ -243,6 +439,10 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
 
     addTier(tier) {
       eqjGroup.add(stars.addTier(tier));
+      starPickSets.push({
+        kind: 'star', offset: tier.offset, count: tier.count, pos: tier.pos, mag: tier.mag,
+        radius: null, priority: 0, extinction: true,
+      });
     },
 
     applySettings(next) {
@@ -264,16 +464,57 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
       marker.set(selection);
     },
 
-    // The selection under a point, or null.
+    // The selection ({ kind, id }) under a point, or null.
     pick(clientX, clientY) {
-      if (!settings.stars) return null;
       const rect = canvas.getBoundingClientRect();
       eqjToClip
         .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
         .multiply(eqjGroup.matrix);
       refresh(); // a tap can follow a zoom before the next frame has updated the limit
-      const id = pickStar({
-        tiers: catalog.tiers,
+
+      activePickSets.length = 0;
+      if (settings.stars) {
+        for (let i = 0; i < starPickSets.length; i++) activePickSets.push(starPickSets[i]);
+      }
+      const bodySource = objects?.get('body');
+      if (bodySource?.pickables) {
+        const sets = bodySource.pickables();
+        for (let s = 0; s < sets.length; s++) {
+          const src = sets[s];
+          if (bodyPickClone.pos.length !== src.pos.length) {
+            bodyPickClone.pos = new Float32Array(src.pos.length);
+            bodyPickClone.mag = new Float32Array(src.mag.length);
+            bodyPickClone.radius = new Float32Array(src.radius.length);
+          }
+          bodyPickClone.ids = src.ids;
+          bodyPickClone.offset = src.offset;
+          bodyPickClone.count = src.count;
+          bodyPickClone.priority = src.priority;
+          bodyPickClone.extinction = src.extinction;
+          bodyPickClone.pos.set(src.pos);
+          bodyPickClone.mag.set(src.mag);
+          bodyPickClone.radius.set(src.radius);
+          // Match drawn positions/radii when Moon/planets are enlarged 4x.
+          if (src.ids) {
+            for (let i = 0; i < src.count; i++) {
+              const id = src.ids[i];
+              if (id === 'moon') {
+                bodyPickClone.radius[i] = moon.drawnAngRadius;
+              } else if (planets.getInfo(id, discInfoTmp) && discInfoTmp.angRadius > 0) {
+                bodyPickClone.pos[i * 3] = discInfoTmp.pos[0];
+                bodyPickClone.pos[i * 3 + 1] = discInfoTmp.pos[1];
+                bodyPickClone.pos[i * 3 + 2] = discInfoTmp.pos[2];
+                bodyPickClone.radius[i] = discInfoTmp.angRadius;
+              }
+            }
+          }
+          activePickSets.push(bodyPickClone);
+        }
+      }
+      if (activePickSets.length === 0) return null;
+
+      return pickObjects({
+        sets: activePickSets,
         eqjToClip: eqjToClip.elements,
         eqjToWorld,
         limit,
@@ -286,12 +527,38 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
         y: clientY - rect.top,
         radiusPx: pointerType === 'touch' ? PICK_RADIUS_TOUCH : PICK_RADIUS_MOUSE,
       });
-      return id < 0 ? null : { kind: 'star', id };
     },
 
     project(azDeg, altDeg, out) {
       return projectWorld(azAltToWorld(azDeg, altDeg, world), out);
     },
+
+    lightState() {
+      return lightInfo;
+    },
+
+    bodyInfo(id, out) {
+      const halfHeightTan = (height * 0.5) / Math.tan((camera.fov * 0.5) * (Math.PI / 180));
+      if (id === 'sun') {
+        const b = ephemeris?.byId('sun');
+        if (!b || b.distAu <= 0) return false;
+        out.radiusPx = Math.tan(sun.angRadius) * halfHeightTan;
+        out.pointWeight = 0;
+        out.pos = b.pos;
+        return true;
+      }
+      if (id === 'moon') {
+        const b = ephemeris?.byId('moon');
+        if (!b || b.distAu <= 0) return false;
+        out.radiusPx = Math.tan(moon.drawnAngRadius) * halfHeightTan;
+        out.pointWeight = 0;
+        out.pos = b.pos;
+        return true;
+      }
+      return planets.getInfo(id, out);
+    },
+
+    get enlargeActive() { return enlargeActive; },
 
     stats() {
       const { calls, triangles, points } = renderer.info.render;

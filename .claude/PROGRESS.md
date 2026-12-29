@@ -65,6 +65,12 @@ Each completed milestone commit is appended by `release` below.
 - Replaced `location-panel.js` and `search.js` with modular UI modules; fixed `.claude/agents/astro-data.md` frontmatter.
 - Tests: `npm test` 368/368 passed; `npm run test:data` 24/24 passed; `npm run build` passed; Playwright UI suite 80/80 executed passed (4 phone-only skipped on desktop; desktop idle 2.07%, mobile idle 9.74%, night vision `gb=0` across all 7 panels). Note: Playwright Windows teardown hung after completing tests and was canceled cleanly.
 
+### M5: Solar System (done)
+- Rendered Sun (limb darkening, corona, horizon aureole tint), Moon (Sun-aligned terminator, procedural maria/craters, earthshine, bright-limb PA, optional apparent-size exaggeration), planets (Mercury–Neptune + Pluto, Venus/Mercury phases, Saturn tilted rings with smooth Cassini division & edge-on needle, Jupiter banded disk + 4 Galilean moons Io/Europa/Ganymede/Callisto, Mars/Uranus/Neptune shading), moonlight sky glow, and solar/lunar eclipses (totality obscuration and umbral reddening).
+- Reviewer approved with two minor polish fixes applied in `src/js/render/moon.js` and `src/js/ui/help.js` (`'Moon feature positions'`).
+- Tests: `npm test` 380/380 passed; `npm run build` passed (307 ms); desktop Playwright M5 suite 12/12 passed (0 errors, `sceneCalls: 9`, crescent bright-limb PA `1.31°`/`1.45°`, Mare Crisium `0.798`, Dallas 2024 eclipse obscuration `1.0`, lunar eclipse umbra `r/g=1.77`, enlarge `4.00×`).
+- Known minor items: Pluto stays hidden until selected; `7b` uses a fixed-luminance cross-fade step; mobile test #8 expectation was updated.
+
 ### Helium offload
 
 - Cross-model review of the M3a shaders: approved. One minor point (Sun sprite size at extreme zoom) is assigned to M5.

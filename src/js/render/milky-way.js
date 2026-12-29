@@ -231,6 +231,8 @@ const fragmentShader = /* glsl */ `
   uniform sampler2D uMap;
   uniform float uStrength;
   uniform float uExtinction;
+  uniform vec3 uMoonDir;     // EQJ unit vector
+  uniform float uMoonChord;  // 2 * sin(r / 2); <= 0 disables occultation
   varying vec3 vEqj;
   varying vec3 vWorld;
 
@@ -238,6 +240,8 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     vec3 eq = normalize(vEqj);
+    // Chord comparison avoids float32 dot-product collapse at quarter-degree radii.
+    if (uMoonChord > 0.0 && length(eq - uMoonDir) < uMoonChord) discard;
     vec3 g = vec3(dot(${galRows[0]}, eq), dot(${galRows[1]}, eq), dot(${galRows[2]}, eq));
     // No mipmaps and a repeating map, so the jump of atan at 180 deg leaves no seam.
     vec2 uv = vec2(fract(atan(g.y, g.x) / 6.283185307), asin(clamp(g.z, -1.0, 1.0)) / 3.141592654 + 0.5);
@@ -270,6 +274,8 @@ export function createMilkyWay(renderer, fullscreen) {
     uMap: { value: target.texture },
     uStrength: { value: 0 },
     uExtinction: { value: 1 },
+    uMoonDir: { value: new THREE.Vector3(1, 0, 0) },
+    uMoonChord: { value: -1 },
   };
   const object = new THREE.Mesh(
     new THREE.SphereGeometry(1, 48, 24),
@@ -365,6 +371,10 @@ export function createMilkyWay(renderer, fullscreen) {
     setVisible(v) {
       wanted = v;
       show();
+    },
+    setMoon(dir, chord) {
+      uniforms.uMoonDir.value.set(dir[0], dir[1], dir[2]);
+      uniforms.uMoonChord.value = chord;
     },
   };
 }

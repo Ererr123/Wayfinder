@@ -9,6 +9,7 @@ export const LAYERS = [
   { key: 'twinkle', label: 'Twinkling' },
   { key: 'milkyWay', label: 'Milky Way' },
   { key: 'bloom', label: 'Bloom' },
+  { key: 'enlargeBodies', label: 'Enlarge Moon and planets' },
 ];
 
 export function initLayers({ root, opener, store, overlays }) {

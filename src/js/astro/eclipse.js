@@ -43,18 +43,22 @@ export function equivalentSunAlt(sunAltDeg, obscured) {
 }
 
 // Earth's shadow at the Moon's distance, from geocentric Sun and Moon vectors in km.
-export function earthShadow(sunGeoKm, moonGeoKm) {
+// Optional `out` object avoids per-frame allocations when passed.
+export function earthShadow(sunGeoKm, moonGeoKm, out) {
+  const target = out || { axisDistKm: 0, umbraKm: 0, penumbraKm: 0 };
   const sx = -sunGeoKm[0], sy = -sunGeoKm[1], sz = -sunGeoKm[2];
   const mx = moonGeoKm[0], my = moonGeoKm[1], mz = moonGeoKm[2];
   // u: how far beyond the Earth the Moon is, in Sun distances.
   const u = (sx * mx + sy * my + sz * mz) / (sx * sx + sy * sy + sz * sz);
-  const axisDistKm = Math.hypot(u * sx - mx, u * sy - my, u * sz - mz);
-  if (u <= 0) return { axisDistKm, umbraKm: 0, penumbraKm: 0 };
-  return {
-    axisDistKm,
-    umbraKm: SUN_RADIUS_KM - (1 + u) * (SUN_RADIUS_KM - SHADOW_EARTH_KM),
-    penumbraKm: -SUN_RADIUS_KM + (1 + u) * (SUN_RADIUS_KM + SHADOW_EARTH_KM),
-  };
+  target.axisDistKm = Math.hypot(u * sx - mx, u * sy - my, u * sz - mz);
+  if (u <= 0) {
+    target.umbraKm = 0;
+    target.penumbraKm = 0;
+    return target;
+  }
+  target.umbraKm = SUN_RADIUS_KM - (1 + u) * (SUN_RADIUS_KM - SHADOW_EARTH_KM);
+  target.penumbraKm = -SUN_RADIUS_KM + (1 + u) * (SUN_RADIUS_KM + SHADOW_EARTH_KM);
+  return target;
 }
 
 // Direct sunlight, 0 to 1, at a distance from the shadow axis.

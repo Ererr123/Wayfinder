@@ -43,11 +43,20 @@ test('clock goes live, freezes and changes rate without jumping', () => {
 });
 
 test('URL state parses the documented parameters', () => {
-  const s = parseUrlState('?lat=40&lon=-105&t=2026-12-16T07:00:00Z&rate=0&az=-90&alt=25&fov=70&test=1');
+  const s = parseUrlState('?lat=40&lon=-105&t=2026-12-16T07:00:00Z&rate=0&az=-90&alt=25&fov=70&select=body:saturn&test=1');
   assert.deepEqual(s, {
-    lat: 40, lon: -105, utcMs: Date.UTC(2026, 11, 16, 7), rate: 0, az: 270, alt: 25, fov: 70, test: true,
-    settings: {},
+    lat: 40, lon: -105, utcMs: Date.UTC(2026, 11, 16, 7), rate: 0, az: 270, alt: 25, fov: 70,
+    select: 'body:saturn', test: true, settings: {},
   });
+});
+
+test('URL state allows fov down to 0.1 and rejects invalid select tokens', () => {
+  assert.equal(parseUrlState('?fov=0.1').fov, 0.1);
+  assert.equal(parseUrlState('?fov=0.05').fov, undefined);
+  assert.equal(parseUrlState('?select=body:jupiter').select, 'body:jupiter');
+  assert.equal(parseUrlState('?select=star:hip32349').select, 'star:hip32349');
+  assert.equal(parseUrlState('?select=badtoken').select, undefined);
+  assert.equal(parseUrlState('?select=body:a:b').select, undefined);
 });
 
 test('URL instants are UTC unless an offset is given', () => {
@@ -89,9 +98,10 @@ test('updateSettings replaces the object and stays quiet on a no-op', () => {
 });
 
 test('URL settings hold only present, valid keys', () => {
+  assert.equal(DEFAULT_SETTINGS.enlargeBodies, false);
   assert.deepEqual(
-    parseUrlState('?bortle=7&atmosphere=0&bloom=1&magnitudeLimit=4.5&nightVision=1').settings,
-    { bortle: 7, atmosphere: false, bloom: true, magnitudeLimit: 4.5, nightVision: true },
+    parseUrlState('?bortle=7&atmosphere=0&bloom=1&magnitudeLimit=4.5&nightVision=1&enlargeBodies=1').settings,
+    { bortle: 7, atmosphere: false, bloom: true, magnitudeLimit: 4.5, nightVision: true, enlargeBodies: true },
   );
   assert.deepEqual(parseUrlState('?bortle=10&stars=yes&magnitudeLimit=').settings, {});
 });

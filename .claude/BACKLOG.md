@@ -31,7 +31,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Collapsible Layers & Sky Settings popover (Bortle scale, atmosphere, landscape, magnitude limit, grids, ecliptic, labels, red-shift **Night Vision** mode, `H` Zen Mode).
   - Reliable Location picker (GPS, IP fallback, debounced `AbortController` geocoding with clear error states, preset dark-sky observatories like Mauna Kea, Atacama, La Palma, Joshua Tree).
 
-- [ ] **M5 — Solar System: Sun, Moon, Planets, Dwarf Planets & Major Moons**
+- [x] **M5 — Solar System: Sun, Moon, Planets, Dwarf Planets & Major Moons**
   - High-accuracy positions via `astronomy-engine` (RA/Dec, distance AU, elongation, apparent angular diameter, phase angle, illuminated fraction, magnitude, constellation).
   - Sun: limb darkening + soft coronal glow + solar prominence/aureole tint near horizon.
   - Moon: physically lit phase terminator facing actual Sun vector, procedural maria/crater surface shader, subtle earthshine on dark limb, accurate age/phase name, optional labeled apparent-size exaggeration slider for naked-eye readability.

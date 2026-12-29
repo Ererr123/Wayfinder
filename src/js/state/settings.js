@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   twinkle: true,
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap
   nightVision: false,
+  enlargeBodies: false,
 });
 
 const isBoolean = (v) => typeof v === 'boolean';

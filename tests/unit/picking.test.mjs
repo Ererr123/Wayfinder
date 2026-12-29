@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickStar } from '../../src/js/render/picking.js';
+import { pick, pickStar } from '../../src/js/render/picking.js';
 
 // Column-major perspective looking down -Z with a 90 deg square field: ndc = (x, y) / -z.
 const clip = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, -1, 0, 0, 0, 0];
@@ -57,4 +57,41 @@ test('extinction near the horizon takes a faint star out of reach', () => {
   const at = { ...base, tiers: [tier([{ pos: north(5), mag: 5.5 }])], limit: 6.5, y: screenY(5) };
   assert.equal(pickStar(at), 0);
   assert.equal(pickStar({ ...at, extinction: true }), -1);
+});
+
+test('pick returns { kind, id } and applies priority and angular radius', () => {
+  const stars = { kind: 'star', ...tier([{ pos: [0, 0, -1], mag: 1 }]), radius: null, priority: 0, extinction: true };
+  // Body sits 20 px right of centre with a 15 px angular radius, so edge distance is 5 px.
+  const body = {
+    kind: 'body',
+    ids: ['saturn'],
+    offset: 0,
+    count: 1,
+    pos: Float32Array.from([0.2, 0, -1]),
+    mag: Float32Array.from([0.5]),
+    radius: Float32Array.from([Math.atan(0.15)]),
+    priority: -6,
+    extinction: true,
+  };
+  assert.deepEqual(pick({ ...base, sets: [stars, body] }), { kind: 'body', id: 'saturn' });
+  // Out of reach of both disc edge and pointer radius.
+  assert.deepEqual(pick({ ...base, sets: [stars, body], x: 60 }), null);
+  // Star wins when body priority is positive.
+  assert.deepEqual(pick({ ...base, sets: [stars, { ...body, priority: 10 }] }), { kind: 'star', id: 0 });
+});
+
+test('pick uses mag 6 when omitted and respects per-set extinction false', () => {
+  const sets = [{
+    kind: 'marker',
+    ids: ['m1'],
+    offset: 0,
+    count: 1,
+    pos: Float32Array.from(north(5)),
+    mag: Float32Array.from([NaN]),
+    radius: null,
+    priority: 0,
+    extinction: false,
+  }];
+  assert.deepEqual(pick({ ...base, sets, limit: 6.5, extinction: true, y: screenY(5) }), { kind: 'marker', id: 'm1' });
+  assert.equal(pick({ ...base, sets, limit: 5.0, extinction: false, y: screenY(5) }), null);
 });

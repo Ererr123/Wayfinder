@@ -8,6 +8,9 @@ const WHITEN = 0.25; // mix towards white: eyes see star colours as tints, not p
 const vertexShader = /* glsl */ `
   attribute float aMag;
   attribute vec3 aColor;
+  #ifdef STEADY
+  attribute float aFade;     // planet point weight (1 - w) during cross-fade to disc
+  #endif
   uniform float uLimit;      // faintest magnitude drawn now
   uniform float uFovLimit;   // faintest the field of view allows, which sets exposure
   uniform float uPixelRatio;
@@ -15,6 +18,8 @@ const vertexShader = /* glsl */ `
   uniform float uExtinction; // 0 with the atmosphere off
   uniform float uTwinkle;
   uniform float uTime;
+  uniform vec3 uMoonDir;     // EQJ unit vector
+  uniform float uMoonChord;  // 2 * sin(r / 2); <= 0 disables occultation
   varying vec3 vColor;
   varying vec3 vHalo;
   varying float vPeak;
@@ -26,6 +31,23 @@ const vertexShader = /* glsl */ `
   ${STAR_GLSL}
 
   void main() {
+    // Chord comparison avoids float32 dot-product collapse at quarter-degree radii.
+    if (uMoonChord > 0.0 && length(position - uMoonDir) < uMoonChord) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 0.0;
+      return;
+    }
+
+    float fade = 1.0;
+    #ifdef STEADY
+    fade = aFade;
+    if (fade <= 0.0) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      gl_PointSize = 0.0;
+      return;
+    }
+    #endif
+
     vec3 world = mat3(modelMatrix) * position;
     float altDeg = degrees(asin(clamp(world.y, -1.0, 1.0)));
     float x = mix(1.0, airmass(altDeg), uExtinction);
@@ -48,21 +70,27 @@ const vertexShader = /* glsl */ `
     color *= reddening;
     halo *= reddening;
 
+    #ifndef STEADY
     // Scintillation grows with the path through the air. Whole-mHz rates wrap cleanly with uTime.
     float depth = uTwinkle * min(0.5, 0.04 * pow(x, 1.5));
     vec3 phase = 6.2831853 * fract(position.xyz * vec3(127.1, 311.7, 74.7));
     float n = dot(sin(6.2831853 * vec3(3.1, 5.3, 8.7) * uTime + phase), vec3(1.0 / 3.0));
     peak *= 1.0 + depth * n;
+    #endif
 
     vRadius = starRadius(peak);
     gl_PointSize = min(2.0 * vRadius * uPixelRatio, uMaxPoint);
     vSize = gl_PointSize / uPixelRatio;
     vColor = color;
     vHalo = halo;
-    vPeak = peak * shown;
+    vPeak = peak * shown * fade;
+    #ifdef STEADY
+    vSpike = 0.0;
+    #else
     // Spikes follow catalogue magnitude, so only the few brightest ever have them.
     vSpike = vPeak * ${f(STAR.spikeShare)}
       * (1.0 - smoothstep(${f(STAR.spikeFull)}, ${f(STAR.spikeFadeStart)}, aMag));
+    #endif
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `;
@@ -87,6 +115,18 @@ const fragmentShader = /* glsl */ `
   }
 `;
 
+// Shared by stars and planet/moon points (with steady: true for no scintillation or spikes).
+export function createStarShaderMaterial({ steady = false, uniforms }) {
+  return new THREE.ShaderMaterial({
+    ...OVERLAY,
+    blending: THREE.AdditiveBlending,
+    uniforms,
+    vertexShader,
+    fragmentShader,
+    defines: steady ? { STEADY: '' } : {},
+  });
+}
+
 // One Points object (one draw call) per catalog tier, all sharing a material.
 export function createStarLayer(tiers, maxPointSize) {
   const uniforms = {
@@ -97,14 +137,10 @@ export function createStarLayer(tiers, maxPointSize) {
     uExtinction: { value: 1 },
     uTwinkle: { value: 0 },
     uTime: { value: 0 },
+    uMoonDir: { value: new THREE.Vector3(1, 0, 0) },
+    uMoonChord: { value: -1 },
   };
-  const material = new THREE.ShaderMaterial({
-    ...OVERLAY,
-    blending: THREE.AdditiveBlending,
-    uniforms,
-    vertexShader,
-    fragmentShader,
-  });
+  const material = createStarShaderMaterial({ steady: false, uniforms });
   const objects = [];
 
   function addTier(tier) {
@@ -130,6 +166,10 @@ export function createStarLayer(tiers, maxPointSize) {
     setAir(extinction, twinkle) {
       uniforms.uExtinction.value = extinction ? 1 : 0;
       uniforms.uTwinkle.value = twinkle ? 1 : 0;
+    },
+    setMoon(dir, chord) {
+      uniforms.uMoonDir.value.set(dir[0], dir[1], dir[2]);
+      uniforms.uMoonChord.value = chord;
     },
     setTime(seconds) { uniforms.uTime.value = seconds; },
     setVisible(v) { material.visible = v; },

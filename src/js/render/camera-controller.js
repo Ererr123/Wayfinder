@@ -2,7 +2,7 @@ import { DEG } from '../astro/frames.js';
 
 const ALT_MIN = -10;
 const ALT_MAX = 90;
-export const FOV_MIN = 1;
+export const FOV_MIN = 0.1;
 export const FOV_MAX = 100;
 const TAP_SLOP_PX = 5.5;
 const DOUBLE_TAP_MS = 300;
