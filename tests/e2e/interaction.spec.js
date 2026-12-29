@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, open, state, star, horizontal, DEG, peaks, DAY } from './helpers.js';
+import { test, expect, open, state, star, horizontal, pinhole, DEG, peaks, DAY } from './helpers.js';
+import { search, choose, infoValue, openLocation } from './ui.js';
 
 const shots = fileURLToPath(new URL('../screenshots', import.meta.url));
 const touch = (info) => info.project.name === 'mobile';
@@ -64,29 +65,33 @@ test('pick radius: 18 px off selects by touch, not by mouse', async ({ page }, i
 
 test('search fly-to centres the target within 1 deg', async ({ page }, info) => {
   await open(page, { az: 0, alt: 60 });
-  await page.locator('#search-input').fill('sir');
-  await expect(page.locator('.result-item').first()).toContainText('Sirius');
+  await expect((await search(page, 'sir')).first()).toContainText('Sirius');
   await page.screenshot({ path: join(shots, `${info.project.name}-search.png`) });
-  await page.locator('#search-input').fill('Sirius');
-  await page.locator('#search-input').press('Enter');
+  await choose(page, 'Sirius');
   const s = await state(page);
   const o = horizontal('Sirius');
-  const sep = Math.acos(Math.min(1, Math.sin(s.alt * DEG) * Math.sin(o.alt * DEG)
-    + Math.cos(s.alt * DEG) * Math.cos(o.alt * DEG) * Math.cos((s.az - o.az) * DEG))) / DEG;
-  expect(sep).toBeLessThan(1);
   const { width, height } = page.viewportSize();
-  expect((await peaks(page, [{ x: width / 2, y: height / 2 }], 6))[0]).toBeGreaterThan(100);
+  // A desktop centres the target; a phone puts it in the middle of the space above the sheet.
+  const aim = { x: width / 2, y: height * (touch(info) ? 0.25 : 0.5) };
+  if (!touch(info)) {
+    const sep = Math.acos(Math.min(1, Math.sin(s.alt * DEG) * Math.sin(o.alt * DEG)
+      + Math.cos(s.alt * DEG) * Math.cos(o.alt * DEG) * Math.cos((s.az - o.az) * DEG))) / DEG;
+    expect(sep).toBeLessThan(1);
+  }
+  const want = pinhole(o, s, page.viewportSize());
+  const oneDeg = (height / 2 / Math.tan((s.fov * DEG) / 2)) * Math.tan(DEG);
+  expect(Math.hypot(want.x - aim.x, want.y - aim.y), 'target from the aim point').toBeLessThan(oneDeg);
+  expect((await peaks(page, [aim], 6))[0]).toBeGreaterThan(100);
   await expect(page.locator('#star-name')).toHaveText('Sirius');
-  await expect(page.locator('#i-dist')).toHaveText('8.60 ly (2.64 pc)');
-  await expect(page.locator('#i-not-visible')).toBeHidden();
+  await expect(infoValue(page, 'Distance')).toHaveText('8.60 ly (2.64 pc)');
+  await expect(page.locator('#info-notice')).toBeHidden();
   await page.screenshot({ path: join(shots, `${info.project.name}-flyto.png`) });
 });
 
 test('a star below the horizon is inspected without moving the view', async ({ page }) => {
   await open(page);
-  await page.locator('#search-input').fill('Vega');
-  await page.locator('#search-input').press('Enter');
-  await expect(page.locator('#i-not-visible')).toHaveText('Below the horizon');
+  await choose(page, 'Vega');
+  await expect(page.locator('#info-notice')).toHaveText('Below the horizon');
   expect((await state(page)).az).toBe(180);
   expect((await state(page)).alt).toBe(25);
 });
@@ -99,7 +104,7 @@ test('wheel zooms the sky within limits and not over a panel', async ({ page }, 
   await expect.poll(async () => (await state(page)).fov).toBe(1);
   await page.mouse.wheel(0, 50000);
   await expect.poll(async () => (await state(page)).fov).toBe(100);
-  await page.locator('#location-panel').hover();
+  await page.locator('#timebar').hover();
   await page.mouse.wheel(0, -500);
   await page.waitForTimeout(300);
   expect((await state(page)).fov).toBe(100);
@@ -134,21 +139,29 @@ test.describe('device pixel ratio 2', () => {
 test('panels do not overlap or leave the viewport', async ({ page }, info) => {
   await open(page);
   const size = page.viewportSize();
-  await page.locator('#search-input').fill('Sirius');
-  await page.locator('#search-input').press('Enter');
-  if (await page.locator('#loc-body').isHidden()) await page.locator('#loc-header').click();
-  await page.screenshot({ path: join(shots, `${info.project.name}-panels-open.png`) });
-  const boxes = [];
-  for (const id of ['#search-wrap', '#info-panel', '#location-panel']) boxes.push([id, await page.locator(id).boundingBox()]);
-  for (const [id, b] of boxes) {
+  const inside = async (id) => {
+    const b = await page.locator(id).boundingBox();
     expect(b.x >= 0 && b.y >= 0 && b.x + b.width <= size.width && b.y + b.height <= size.height, id).toBe(true);
-  }
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const [a, p] = boxes[i], [c, q] = boxes[j];
-      expect(p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height, `${a} overlaps ${c}`).toBe(false);
+    return [id, b];
+  };
+  const apart = (boxes) => {
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, p] = boxes[i], [c, q] = boxes[j];
+        expect(p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height, `${a} overlaps ${c}`).toBe(false);
+      }
     }
-  }
+  };
+  await choose(page, 'Sirius');
+  const closed = [];
+  for (const id of ['#open-search', '#open-location', '#open-layers', '#info-panel', '#timebar']) closed.push(await inside(id));
+  apart(closed);
+  await openLocation(page);
+  await page.screenshot({ path: join(shots, `${info.project.name}-panels-open.png`) });
+  const open_ = [await inside('#location')];
+  // On a phone the sheet is modal and the inspector steps aside; beside it on a desktop.
+  if (touch(info)) await expect(page.locator('#info-panel')).toBeHidden();
+  else apart([...open_, await inside('#info-panel'), await inside('#timebar'), await inside('#open-location')]);
 });
 
 test('invisible daytime stars cannot be selected', async ({ page }) => {

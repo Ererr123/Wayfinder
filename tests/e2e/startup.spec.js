@@ -22,7 +22,7 @@ for (const [name, breakIt] of [
     await page.goto(query());
     const alert = page.getByRole('alert');
     await expect(alert).toHaveText('Wayfinder could not start. Reload the page, or check that WebGL is enabled.');
-    for (const id of ['#search-wrap', '#info-panel', '#location-panel', '#hints']) {
+    for (const id of ['#ui', '#topbar', '#timebar', '#info-panel']) {
       await expect(page.locator(id), id).toBeHidden();
     }
     const box = await alert.boundingBox();

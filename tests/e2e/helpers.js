@@ -87,7 +87,7 @@ export function pinhole(obj, view, size) {
 
 // ---- Pixels actually on screen ----
 export async function hideOverlays(page) {
-  await page.addStyleTag({ content: '.panel,#hints,#sky-labels,#loc-dropdown{visibility:hidden!important}' });
+  await page.addStyleTag({ content: '#ui,#sky-labels{visibility:hidden!important}' });
 }
 
 // Decodes a screenshot inside the page and runs fn over its pixels (device px).
@@ -123,3 +123,8 @@ export function peaks(page, points, r = 2) {
     });
   }, { points, r });
 }
+
+// A device that cannot fix its position, which (unlike a refusal) is what leads to the IP locator.
+export const noDeviceFix = () => {
+  navigator.geolocation.getCurrentPosition = (ok, fail) => setTimeout(() => fail({ code: 2 }), 0);
+};

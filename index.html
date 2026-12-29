@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
   <title>Wayfinder</title>
   <!-- Empty icon: avoids a 404 in the console -->
   <link rel="icon" href="data:,">
@@ -10,75 +11,15 @@
 </head>
 <body>
 
-  <canvas id="c"></canvas>
+  <canvas id="c" role="img" aria-label="Sky view"></canvas>
 
   <!-- Cardinal letters, placed by the renderer -->
   <div id="sky-labels"></div>
 
   <p id="fatal" role="alert" hidden></p>
 
-  <div class="panel" id="search-wrap">
-    <input id="search-input" type="text" placeholder="Search stars"
-           aria-label="Search stars" autocomplete="off" spellcheck="false">
-    <div id="search-divider" hidden></div>
-    <div id="search-results"></div>
-  </div>
-
-  <div class="panel" id="info-panel" hidden>
-    <button type="button" id="info-close" aria-label="Close">×</button>
-    <div id="star-name"></div>
-    <div id="i-desig" hidden></div>
-    <div class="info-row"><span class="info-lbl">Constellation</span><span class="info-val" id="i-con"></span></div>
-    <div class="info-row"><span class="info-lbl">Magnitude</span><span class="info-val" id="i-mag"></span></div>
-    <div class="info-row"><span class="info-lbl">B-V</span><span class="info-val" id="i-ci"></span></div>
-    <div class="info-row"><span class="info-lbl">Spectral type</span><span class="info-val" id="i-spec"></span></div>
-    <div class="info-row"><span class="info-lbl">Distance</span><span class="info-val" id="i-dist"></span></div>
-    <div class="info-row"><span class="info-lbl">RA (J2000)</span><span class="info-val" id="i-ra"></span></div>
-    <div class="info-row"><span class="info-lbl">Dec (J2000)</span><span class="info-val" id="i-dec"></span></div>
-    <div id="i-not-visible" hidden>Below the horizon</div>
-  </div>
-
-  <div class="panel" id="location-panel">
-    <div id="loc-header">
-      <span>Location</span>
-      <button type="button" id="loc-toggle" aria-label="Toggle location panel" aria-expanded="true">▾</button>
-    </div>
-    <div id="loc-body">
-      <input id="loc-address" type="text" placeholder="Address or city"
-             aria-label="Address or city" autocomplete="off" spellcheck="false">
-      <button type="button" class="loc-btn" id="loc-gps">Use current location</button>
-      <div class="loc-row">
-        <label for="loc-lat">Lat</label>
-        <input type="number" id="loc-lat" step="0.0001" min="-90" max="90">
-      </div>
-      <div class="loc-row">
-        <label for="loc-lon">Lon</label>
-        <input type="number" id="loc-lon" step="0.0001" min="-180" max="180">
-      </div>
-      <div class="loc-row">
-        <label for="loc-year">Date</label>
-        <div id="loc-date-wrap">
-          <input type="number" id="loc-year" min="1" max="3000" aria-label="Year">
-          <span class="date-sep">-</span>
-          <input type="number" id="loc-month" min="1" max="12" aria-label="Month">
-          <span class="date-sep">-</span>
-          <input type="number" id="loc-day" min="1" max="31" aria-label="Day">
-        </div>
-      </div>
-      <div class="loc-row">
-        <label for="loc-time" title="Local Mean Time at the set longitude">LMT</label>
-        <input type="time" id="loc-time" step="60">
-      </div>
-      <button type="button" class="loc-btn" id="loc-apply">Orient sky to now</button>
-      <button type="button" class="loc-btn" id="loc-reset">Reset to default</button>
-      <div class="loc-row">
-        <span class="info-lbl" title="Local Mean Time at the set longitude">LMT</span>
-        <span id="loc-lst" class="info-val"></span>
-      </div>
-    </div>
-  </div>
-
-  <div id="hints">Drag to look around · Scroll to zoom · Click a star</div>
+  <!-- Filled by src/js/ui -->
+  <div id="ui"></div>
 
   <script type="module" src="/src/js/main.js"></script>
 </body>

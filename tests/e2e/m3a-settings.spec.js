@@ -2,7 +2,8 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test, expect, open, state, hideOverlays, horizontal, DAY, NIGHT } from './helpers.js';
-import { sample, skyAt, changed, expandPanel } from './m3a-helpers.js';
+import { sample, skyAt, changed } from './m3a-helpers.js';
+import { choose, openLocation } from './ui.js';
 import { sunAt, sunAzimuth } from './sky.js';
 import { horizonProfile, sampleHorizon } from '../../src/js/render/horizon-profile.js';
 
@@ -61,8 +62,7 @@ test('nightVision=1 leaves no green or blue anywhere on the canvas', async ({ pa
   for (const extra of [{}, { t: DAY }, { t: sunAt(-4), az: Math.round(sunAzimuth(sunAt(-4))), alt: 10 }, { atmosphere: 0 }]) {
     await open(page, { ...extra, nightVision: 1 });
     // A selection ring and lines are on screen too.
-    await page.locator('#search-input').fill('betelgeuse');
-    await page.locator('#search-input').press('Enter');
+    await choose(page, 'betelgeuse');
     const all = await sample(page, 720, 450, 3000);
     expect(all.g, JSON.stringify(extra)).toBe(0);
     expect(all.b, JSON.stringify(extra)).toBe(0);
@@ -125,8 +125,8 @@ for (const [name, extra] of Object.entries(SHOTS)) {
 
 test('screenshot m3a: interface over the day sky', async ({ page }, info) => {
   await open(page, { t: DAY, alt: 40 });
-  await page.locator('#search-input').fill('betelgeuse');
-  await page.locator('#search-input').press('Enter');
-  await expandPanel(page);
+  await choose(page, 'betelgeuse');
+  await expect(page.locator('#info-panel')).toBeVisible();
+  await openLocation(page);
   await page.screenshot({ path: join(shots, `${info.project.name}-m3a-day-panels.png`) });
 });

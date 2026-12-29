@@ -14,7 +14,7 @@ Each completed milestone commit is appended by `release` below.
 
 ## Needs your attention
 - **Rotate the Mapillary client token.** It was in `src/js/config.js`, which is on `origin/main` of a PUBLIC GitHub repo. Deleting the file on this branch does not revoke it; it stays readable in git history until you revoke it in the Mapillary dashboard.
-- `.claude/agents/astro-data.md` contains the `architect` definition (`name: architect`), so there is no `astro-data` agent. This run uses a general-purpose agent for that role. Agent files were left unchanged.
+- `.claude/agents/astro-data.md` previously contained the `architect` definition (`name: architect`). Fixed in M4 with the proper `astro-data` frontmatter and instructions.
 - **The project has no licence file.** Choosing one is your decision. The packed data keeps its own terms whatever you choose: HYG and OpenNGC are CC BY-SA 4.0, Stellarium's figures are CC BY-SA, and the IMO shower data needs its credit and link.
 
 ## Run log
@@ -56,6 +56,14 @@ Each completed milestone commit is appended by `release` below.
 - First frame on a fresh profile with an empty shader cache: 0.5 s (renderer's measurement) to 1.9 s (mine, on a busy machine). To be measured again alone in M9.
 - Tests: 342 browser tests pass at the time of commit, 8 skipped.
 - Known: a fast flick settles in 1.3 s, not 1 s; the winter Milky Way is faint, as in reality.
+
+### M4: observatory interface (done)
+- Neutral obsidian palette with hairline borders, tabular numerals only for coordinates/clocks/magnitudes, zero `box-shadow` in `src/`.
+- Unified command/search palette (`/` or `Ctrl+K`) across stars, Bayer/HIP/HD, constellations, Solar System bodies, DSOs, small bodies, and meteor showers with fuzzy matching and slew/fly-to.
+- Collapsible Object Inspector drawer with telemetry, designation hierarchy, live Alt/Az, rise/transit/set times, visibility state, and physical notes; `message.inert = false` fix added in `time-bar.js`.
+- Floating Time & Playback bar (UTC/LMT/Local TZ toggle, play/pause, speed scrub, `Now`), Layers & Sky Settings popover (4 Hz guards, dead checkboxes removed, Bortle, magnitude limit, Night Vision red-shift with `gb=0` across all 7 panels, `H` Zen Mode), and reliable Location picker with dark-sky presets.
+- Replaced `location-panel.js` and `search.js` with modular UI modules; fixed `.claude/agents/astro-data.md` frontmatter.
+- Tests: `npm test` 368/368 passed; `npm run test:data` 24/24 passed; `npm run build` passed; Playwright UI suite 80/80 executed passed (4 phone-only skipped on desktop; desktop idle 2.07%, mobile idle 9.74%, night vision `gb=0` across all 7 panels). Note: Playwright Windows teardown hung after completing tests and was canceled cleanly.
 
 ### Helium offload
 

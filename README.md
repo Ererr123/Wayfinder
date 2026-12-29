@@ -1,13 +1,39 @@
 # Wayfinder
 
 A planetarium that runs in the browser, built with Three.js and WebGL2. It shows
-the sky for a chosen place and time, with star search, constellation lines and a
-details panel for the selected star.
-Stars to magnitude 6.5 load at startup; stars to magnitude 8.5 load when you
-zoom in.
+the sky for a chosen place and time. Stars to magnitude 6.5 load at startup;
+stars to magnitude 8.5 load when you zoom in.
 
-All times shown are Local Mean Time (UTC + longitude / 15) at the observation
-longitude, not civil time.
+## Using it
+
+The sky fills the window. Search, location, layers and a time bar sit at the
+edges; everything else opens on demand.
+
+| Key | Action |
+|---|---|
+| `/`, `Ctrl+K`, `Cmd+K` | Search stars, constellations and commands |
+| Arrows | Look around |
+| `+` or `=`, `-` | Zoom |
+| `Space`, `N` | Play or pause, return to now |
+| `L` | Layers |
+| `R` | Night vision (red interface and sky) |
+| `H` | Hide the interface |
+| `?` | Shortcut list and credits |
+| `Esc` | Close |
+
+Times are Local Mean Time (UTC + longitude / 15) unless you switch to UTC or
+civil time. Civil time is your device's time zone, not the observing site's, and
+before 1900 it falls back to Local Mean Time. In a date or time field, the up and
+down arrows step it and Enter applies it.
+
+Rise and set times allow for 34' of refraction; altitudes are geometric. "J2000"
+coordinates include proper motion to the date shown.
+
+Settings, time mode and a location you choose are kept in the browser. URL
+parameters take priority over them.
+
+Night vision cannot tint what the operating system draws: on-screen keyboards and
+permission prompts.
 
 ## Requirements
 
@@ -70,7 +96,7 @@ exposure that rises as you zoom in. The treeline is invented.
 
 The app bundles its libraries and star data. It contacts OpenStreetMap Nominatim
 when you search for a place, and ipapi.co if browser geolocation is unavailable
-or refused.
+or times out. If you refuse the location permission, no request is made.
 
 ## Data
 

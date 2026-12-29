@@ -8,6 +8,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   bloom: true,
   landscape: true,
   lines: true,
+  constellationNames: true,
+  equator: false,
   twinkle: true,
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap
   nightVision: false,

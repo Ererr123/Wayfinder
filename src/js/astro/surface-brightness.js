@@ -69,21 +69,44 @@ const SCALES = new Map(Object.keys(PROFILES).map((type) => {
 
 export const profileScale = (type) => SCALES.get(type) ?? 0;
 
+// Zenith V of twilight at Paranal for the Sun 5 to 15 degrees down, with z its zenith distance:
+// 11.84 + 1.518 (z - 95) - 0.057 (z - 95)^2 mag per square arcsecond. Patat, Ugolnikov and
+// Postylyakov 2006, A&A 455, 385, Table 1, https://arxiv.org/abs/astro-ph/0604128
+// The dark sky there is V 21.6 (Patat 2003, A&A 400, 1183); what exceeds it is the twilight.
+const PARANAL_DARK_V = 21.6;
+const nanolamberts = (v) => 34.08 * Math.exp(20.7233 - 0.92104 * v);
+
+export function twilightNanolamberts(sunAltDeg) {
+  // Beyond 16 degrees down the fit reaches the dark sky; above 5 it is held at its first value.
+  if (!(sunAltDeg > -16)) return 0;
+  const x = Math.max(0, Math.min(11, -sunAltDeg - 5));
+  return Math.max(0, nanolamberts(11.84 + 1.518 * x - 0.057 * x * x) - nanolamberts(PARANAL_DARK_V));
+}
+
 // Aperture gains over a 7 mm pupil.
 const gain = (apertureMm) => 5 * Math.log10(apertureMm / 7);
-const BINOCULARS = gain(50);
+export const BINOCULARS = gain(50);
 const SMALL_TELESCOPE = gain(200);
 
-// An estimate of what it takes to see the object. env = { altDeg, extinction (mag), skyNl, nelm,
-// moonDrop, sunAltDeg }. Null when the object has no magnitude.
+// A cluster's light without the stars seen singly by eye: its magnitude may be mostly one of them.
+export const glowMagnitude = (obj) => obj.rest?.[0] ?? obj.vEst;
+
+// The brightest part against the mean over the ellipse.
+const peakOf = (type) => (PROFILES[type] ? profileScale(type) * profileShape(type, 0) : 1);
+
+// An estimate of what it takes to see the object. env = { altDeg, extinction (mag), skyNl (night
+// and Moon; twilight is added here), nelm, moonDrop (moonLoss), sunAltDeg }. Null when the object
+// has no magnitude.
 export function visibility(obj, env) {
   if (obj.vEst === null) return null;
+  const light = glowMagnitude(obj);
   let contrast = 0;
   if (obj.maj !== null) {
-    const ratio = meanBrightnessNl(obj.vEst, obj.maj, obj.min) / env.skyNl;
+    const peak = meanBrightnessNl(light, obj.maj, obj.min) * peakOf(obj.type);
+    const ratio = peak / (env.skyNl + twilightNanolamberts(env.sunAltDeg));
     contrast = Math.max(0, 5 * Math.log10(0.1 / ratio));
   }
-  const effMag = obj.vEst + env.extinction + contrast;
+  const effMag = light + env.extinction + contrast;
   // One magnitude is lost for being extended.
   const limit = env.nelm - env.moonDrop + twilightLimitOffset(env.sunAltDeg) - 1;
   let verdict = 'Not visible now';

@@ -1,4 +1,5 @@
 import { expect } from './helpers.js';
+import { openTime, field } from './ui.js';
 
 export const sample = (page, x, y, r = 20) => page.evaluate(([x, y, r]) => window.__wayfinder.sample(x, y, r), [x, y, r]);
 
@@ -8,14 +9,13 @@ export async function skyAt(page, az, alt, r = 20) {
   return sample(page, p.x, p.y, r);
 }
 
-export async function expandPanel(page) {
-  if (await page.locator('#loc-body').isHidden()) await page.locator('#loc-header').click();
-}
-
 // Changes the time the way a user does, without reloading. All instants share one LMT date.
 export async function setTime(page, iso) {
   const lmt = new Date(Date.parse(iso) - 7 * 3600000).toISOString();
-  await page.locator('#loc-time').fill(lmt.slice(11, 16));
+  await openTime(page);
+  await field(page, 'hour').fill(lmt.slice(11, 13));
+  await field(page, 'min').fill(lmt.slice(14, 16));
+  await field(page, 'min').press('Enter');
   await expect.poll(() => page.evaluate(() => window.__wayfinder.state().utcMs)).toBe(Date.parse(iso));
   // sample() draws but does not advance the sky model; the next frames do.
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));

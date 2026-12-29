@@ -213,7 +213,7 @@ parseLatLon(text)                  // { lat, lon } | null: '40.0, -105.3', '40N 
 
 Results show "© OpenStreetMap contributors" as text under the list.
 
-- **`locate.js`** keeps M1's GPS then ipapi logic. Automatic results apply only while `locationSource` is `'default'`. IP results are labelled "Approximate, from your network address".
+- **`locate.js`** tries GPS, then ipapi when a position is unavailable or times out. A refused permission is an answer: no request is made after it. Automatic results apply only while `locationSource` is `'default'`. IP results are labelled "Approximate, from your network address".
 - **Presets** set source `'manual'` with their name as `placeLabel`: Mauna Kea 19.8207, -155.4681; Paranal, Atacama -24.6272, -70.4042; Roque de los Muchachos, La Palma 28.7606, -17.8814; Joshua Tree 33.8734, -115.9010. These are from general knowledge. The ui agent checks each against the observatory or park website and names the source in a comment. If it cannot, it reports that instead of citing one.
 - The top-bar button shows the place name, otherwise coordinates to 2 decimals, otherwise "Set location" while the source is `'default'`.
 - Choosing a place no longer jumps the clock to now. `Now` does that.

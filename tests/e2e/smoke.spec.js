@@ -1,7 +1,7 @@
 import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { join } from 'node:path';
-import { test, expect, open, ready, state, NIGHT, TWILIGHT, DAY, SITE, peaks, pinhole, horizontal } from './helpers.js';
+import { join, resolve } from 'node:path';
+import { test, expect, open, ready, state, NIGHT, TWILIGHT, DAY, SITE, peaks, pinhole, horizontal, noDeviceFix } from './helpers.js';
 import { starlessCore } from './data.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -79,11 +79,12 @@ test('offline with no URL parameters at night: stars appear', async ({ browser, 
     return r.abort();
   });
   await page.clock.setFixedTime(new Date(NIGHT));
+  await page.addInitScript(noDeviceFix); // so that both outside services are tried
   await page.goto('/');
   await page.waitForLoadState('networkidle');
   const png = await page.screenshot({ path: join(shots, `${info.project.name}-offline-default.png`) });
   // No hook without ?test=1: count bright pixels on the screenshot, with panels hidden.
-  await page.addStyleTag({ content: '.panel,#hints,#counter,#sky-labels{visibility:hidden!important}' });
+  await page.addStyleTag({ content: '#ui,#sky-labels{visibility:hidden!important}' });
   const countBright = async () => page.evaluate(async (data) => {
     const img = new Image();
     img.src = `data:image/png;base64,${data}`;
@@ -99,9 +100,10 @@ test('offline with no URL parameters at night: stars appear', async ({ browser, 
   }, (await page.screenshot()).toString('base64'));
   expect(png.length).toBeGreaterThan(0);
   await expect.poll(countBright).toBeGreaterThan(20);
-  await expect(page.locator('#loc-lat')).toHaveValue('');
-  await expect(page.locator('#loc-lat')).toHaveAttribute('placeholder', '40.0000');
-  await expect(page.locator('#loc-lon')).toHaveAttribute('placeholder', '-105.0000');
+  // Nothing was chosen or detected: the default position, said to be one.
+  await expect(page.locator('#open-location')).toHaveText('Set location');
+  await expect(page.locator('#loc-current')).toHaveText('40.00, -105.00');
+  await expect(page.locator('#location')).toContainText('No location set. Showing a default sky.');
   expect(errors).toEqual([]);
   expect([...aborted].map((u) => new URL(u).hostname)).toEqual(['ipapi.co']);
   await context.close();
@@ -109,7 +111,10 @@ test('offline with no URL parameters at night: stars appear', async ({ browser, 
 
 test('offline with the real clock and no parameters starts cleanly', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#loc-lst')).toHaveText(/\d+:\d\d:\d\d [AP]M/);
+  const year = String(new Date().getFullYear());
+  await expect(page.locator('#timebar .clock, #time-year').filter({ visible: true })).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getElementById('time-year').value)).toBe(year);
+  await expect(page.locator('#time-rate')).toHaveText(/^1×$/, { useInnerText: false });
 });
 
 function walk(dir) {
@@ -118,7 +123,7 @@ function walk(dir) {
 }
 
 test('dist: size caps, no unpkg, no CSV', () => {
-  for (const file of walk(join(root, 'dist'))) {
+  for (const file of walk(resolve(root, process.env.E2E_DIST ?? 'dist'))) {
     const cap = file.endsWith('deep.bin') ? 2.5e6 : 2e6;
     expect(statSync(file).size, file).toBeLessThanOrEqual(cap);
     expect(file.endsWith('.csv'), file).toBe(false);

@@ -109,7 +109,7 @@ test('a deep star matches its CSV row', async () => {
 });
 
 test('records have all documented fields and bad indices give null', () => {
-  const keys = ['index', 'name', 'designation', 'con', 'hip', 'hd', 'hr', 'gl', 'bayer', 'flam', 'raHours',
+  const keys = ['index', 'id', 'name', 'designation', 'con', 'hip', 'hd', 'hr', 'gl', 'bayer', 'flam', 'raHours',
     'decDeg', 'mag', 'ci', 'spect', 'tempK', 'distPc', 'distLy', 'absMag', 'lum', 'pmRa', 'pmDec',
     'pmCapped', 'rv', 'variable'];
   assert.deepEqual(Object.keys(named('Sirius')).sort(), keys.sort());

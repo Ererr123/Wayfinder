@@ -2,7 +2,7 @@
 // it; until then only search answers, by waiting. Ids are those of the file.
 // Row units: 'size' is [major, minor] in arcmin, 'parsecs'.
 import { extinctionMag } from '../astro/extinction.js';
-import { moonDrop as limitLost, moonSkyBrightness } from '../astro/moonlight.js';
+import { moonLoss, moonSkyBrightness } from '../astro/moonlight.js';
 import { nakedEyeLimit, nightLuminance } from '../astro/night-sky.js';
 import { skyNanolamberts, visibility } from '../astro/surface-brightness.js';
 import { normalize } from '../data/designation.js';
@@ -38,7 +38,7 @@ function viewing(entry, env, bortle) {
     extinction: extinctionMag(Math.max(0, altDeg)),
     skyNl: skyNanolamberts(night, moonNl),
     nelm: nakedEyeLimit(bortle),
-    moonDrop: limitLost(night, moonNl),
+    moonDrop: moonLoss(nakedEyeLimit(bortle), night, moonNl),
     sunAltDeg: env.sky.sunAltDeg,
   };
 }
@@ -131,6 +131,11 @@ export function createDeepSkySource(load) {
     ready,
 
     has: (id) => entries.has(id),
+
+    resolveToken: (token) => ready().then(() => (entries.has(token) ? token : null)),
+
+    // For the list of what is up tonight. Empty until ready() has resolved.
+    all: () => [...entries.values()].map(({ o, pos }) => ({ id: o.id, name: labelOf(o), type: o.type, pos, obj: o })),
 
     search: (query, limit = 8) => ready().then(() => find(query, limit)),
 

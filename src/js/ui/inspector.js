@@ -1,56 +1,140 @@
-// Parallax rarely supports more than three figures from 100 ly up.
-function distance({ distLy, distPc }) {
-  if (distLy == null) return 'unknown';
-  const format = distLy < 100 ? v => v.toFixed(2) : v => String(Number(v.toPrecision(3)));
-  return `${format(distLy)} ly (${format(distPc)} pc)`;
-}
+// Facts about the selection, drawn from the object registry and the sky model.
+// Nothing here knows what kind of object it is showing.
+import { vecToRaDec } from '../astro/frames.js';
+import { CONSTELLATIONS } from '../data/constellations.js';
+import { el, setText } from './dom.js';
+import { formatInstant, formatRow } from './format.js';
 
-export function initInspector({ store, catalog, altitudeOf }) {
-  const $ = id => document.getElementById(id);
-  const panel = $('info-panel');
-  const below = $('i-not-visible');
+const TICK_MS = 250;
+const CONSTELLATION_NAMES = new Map(CONSTELLATIONS.map((c) => [c.abbr, c.name]));
 
-  // A missing value removes its row instead of showing a placeholder.
-  function setRow(id, text) {
-    const el = $(id);
-    el.textContent = text ?? '';
-    el.closest('.info-row').hidden = text == null;
+export function initInspector({ root, store, clock, objects, sky, horizontal, ofDate, modes }) {
+  const title = el('h2', { id: 'star-name' });
+  const also = el('p', { id: 'info-also', class: 'muted' });
+  const notice = el('p', { id: 'info-notice', class: 'notice' });
+  const close = el('button', {
+    type: 'button', id: 'info-close', class: 'close', 'aria-label': 'Close',
+    onclick: () => store.set({ selection: null }),
+  }, '×');
+  const group = (heading) => {
+    const head = el('h3', {}, heading);
+    const list = el('dl');
+    return { head, list, keys: '', cells: [], node: el('section', {}, head, list) };
+  };
+  const object = group('Object');
+  const position = group('Position');
+  const events = group('Rise and set');
+  const footer = el('p', { class: 'muted footnote' },
+    'Rise and set allow for 34\' of refraction. Altitude does not.');
+  const element = el('aside', {
+    id: 'info-panel', class: 'surface', role: 'region', 'aria-label': 'Selected object',
+  }, close, title, also, notice, object.node, position.node, events.node, footer);
+  element.hidden = true;
+  root.append(element);
+
+  // rows: [label, text]. Cells are reused, so only changed text touches the DOM.
+  function fill(target, rows) {
+    const shown = rows.filter(([, text]) => text !== null && text !== undefined);
+    const keys = shown.map(([label]) => label).join('|');
+    if (keys !== target.keys) {
+      target.keys = keys;
+      target.cells = shown.map(([label]) => el('dd', { class: 'num' }));
+      target.list.replaceChildren(...shown.map(([label], i) => el('div', { 'data-row': label },
+        el('dt', {}, label), target.cells[i])));
+    }
+    shown.forEach(([, text], i) => setText(target.cells[i], text));
+    target.node.hidden = shown.length === 0;
   }
 
-  const fixed = (value, digits, unit = '') =>
-    value == null ? null : `${value.toFixed(digits)}${unit}`;
-
-  function selectedIndex() {
-    const selection = store.get().selection;
-    return selection?.kind === 'star' ? selection.id : null;
+  function instant(ms) {
+    const { timeMode, lon } = store.get();
+    return formatInstant(
+      modes.fields(timeMode, ms, lon),
+      modes.fields(timeMode, clock.utcMs(), lon),
+    );
   }
 
-  function updateHorizon() {
-    const index = selectedIndex();
-    if (index !== null) below.hidden = !(altitudeOf(index) < 0);
+  const v = [0, 0, 0];
+  const radec = [0, 0];
+  const date = [0, 0];
+  const azAlt = [0, 0];
+
+  function sharedRows(source, id) {
+    if (!source.position(id, v)) return { altitude: null, rows: [] };
+    const con = source.constellation(id);
+    vecToRaDec(v, radec);
+    ofDate(v, date);
+    horizontal(v, azAlt);
+    const row = (label, type, value) => [label, formatRow({ type, value }, instant)];
+    return {
+      altitude: azAlt[1],
+      rows: [
+        ['Constellation', CONSTELLATION_NAMES.get(con) ?? con],
+        row('RA (J2000)', 'ra', radec[0]),
+        row('Dec (J2000)', 'dec', radec[1]),
+        row('RA (of date)', 'ra', date[0]),
+        row('Dec (of date)', 'dec', date[1]),
+        row('Altitude', 'angle', azAlt[1]),
+        row('Azimuth', 'angle', azAlt[0]),
+      ],
+    };
   }
 
-  function show() {
-    const index = selectedIndex();
-    const star = index === null ? null : catalog.getStar(index);
-    panel.hidden = !star;
-    if (!star) return;
-    $('star-name').textContent = star.name ?? star.designation;
-    $('i-desig').textContent = star.designation;
-    $('i-desig').hidden = !star.name;
-    setRow('i-con', star.con);
-    setRow('i-mag', fixed(star.mag, 2));
-    setRow('i-ci', fixed(star.ci, 2));
-    setRow('i-spec', star.spect);
-    setRow('i-dist', distance(star));
-    setRow('i-ra', fixed(star.raHours, 4, ' h'));
-    setRow('i-dec', fixed(star.decDeg, 2, '°'));
-    updateHorizon();
+  function eventRows(e) {
+    if (!e) return [];
+    const at = (ms) => (ms === null || ms === undefined ? null : instant(ms));
+    const transit = at(e.transitMs);
+    let state = null;
+    if (e.kind === 'circumpolar') state = 'Circumpolar';
+    else if (e.kind === 'never') state = 'Never rises';
+    return [
+      ['Visibility', state],
+      ['Rises', at(e.riseMs)],
+      ['Transits', transit && `${transit} at ${e.transitAltDeg.toFixed(1)}°`],
+      ['Sets', at(e.setMs)],
+    ];
   }
 
-  $('info-close').addEventListener('click', () => store.set({ selection: null }));
-  store.subscribe(['selection'], show);
-  // The sky keeps turning while the panel is open.
-  setInterval(updateHorizon, 1000);
-  show();
+  let shownAt = 0;
+
+  function refresh() {
+    shownAt = performance.now();
+    const { selection, lat, lon, timeMode } = store.get();
+    const env = { utcMs: sky.utcMs, latDeg: lat, lonDeg: lon, sky };
+    const info = objects.describe(selection, env);
+    element.hidden = !info;
+    root.toggleAttribute('data-inspector', Boolean(info));
+    if (!info) return;
+
+    const source = objects.get(selection.kind);
+    setText(title, info.title.name);
+    setText(also, info.title.also.join(' · '));
+    also.hidden = info.title.also.length === 0;
+    const shared = sharedRows(source, selection.id);
+    const below = shared.altitude !== null && shared.altitude < 0;
+    const text = [below ? 'Below the horizon' : null, info.notice].filter(Boolean).join('. ');
+    setText(notice, text);
+    notice.hidden = !text;
+
+    const [constellation, ...rest] = shared.rows;
+    fill(object, [...(constellation ? [constellation] : []),
+      ...info.rows.map((r) => [r.label, formatRow(r, instant)])]);
+    fill(position, rest);
+    setText(events.head, `Rise and set, ${modes.label(timeMode, clock.utcMs())}`);
+    fill(events, eventRows(info.events));
+    footer.hidden = events.node.hidden;
+  }
+
+  store.subscribe(['selection', 'lat', 'lon', 'time', 'timeMode'], (state, changed) => {
+    if (changed.includes('selection')) element.scrollTop = 0;
+    refresh();
+    // The sky model catches up on the next frame.
+    setTimeout(refresh, 60);
+  });
+  setInterval(() => {
+    if (element.hidden) return;
+    const interval = Math.abs(store.get().time.rate) > 10 ? TICK_MS : 1000;
+    if (performance.now() - shownAt >= interval - 20) refresh();
+  }, TICK_MS);
+  refresh();
 }

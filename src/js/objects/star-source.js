@@ -1,8 +1,10 @@
-// Stars as an object source. Ids are the catalog's global indices.
+// Stars as an object source. Ids are the catalog's global indices; link tokens are 'hipN' or
+// 'hygN', which survive a rebuild of the catalog.
 import { bayerFlamsteed, normalize } from '../data/designation.js';
 import { fuzzyScore } from '../data/fuzzy.js';
 
 const CATALOG_NUMBER = /^(hip|hd) ?0*[1-9]\d*$/;
+const TOKEN = /^(hip|hyg)(0|[1-9]\d{0,8})$/;
 const RANK_STEP = 0.01;
 const FUZZY_CAP = 0.7;
 
@@ -51,6 +53,28 @@ export function createStarSource(catalog) {
       const hits = find(query, limit);
       if (hits.length || catalog.deepState === 'ready' || !CATALOG_NUMBER.test(normalize(query))) return hits;
       return catalog.loadDeep().then(() => find(query, limit));
+    },
+
+    // HIP where it names this very star (components can share one), else the HYG id.
+    token(id) {
+      const star = catalog.getStar(id);
+      if (!star) return null;
+      return star.hip && catalog.hipOwner(star.hip) === id ? `hip${star.hip}` : `hyg${star.id}`;
+    },
+
+    // Loads the deep tier if the startup stars do not have it.
+    resolveToken(token) {
+      const match = TOKEN.exec(token);
+      if (!match) return null;
+      const number = Number(match[2]);
+      if (match[1] === 'hip' && !number) return null;
+      const find = () => {
+        const index = match[1] === 'hip' ? catalog.hipOwner(number) : catalog.indexOfId(number);
+        return index < 0 ? null : index;
+      };
+      const index = find();
+      if (index !== null || catalog.deepState === 'ready') return index;
+      return catalog.loadDeep().then(find);
     },
 
     title(id) {

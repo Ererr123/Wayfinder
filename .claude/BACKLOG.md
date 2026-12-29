@@ -23,7 +23,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - ACES Filmic tone mapping + calibrated subtle selective bloom (UnrealBloomPass or lightweight custom bloom that preserves faint pinpoint stars).
   - Smooth camera controller with inertia, zoom damping, FOV 1°–100° seamless scaling, accurate screen-space nearest-body picking.
 
-- [ ] **M4 — Full Observatory UI Overhaul (Zero Slop)**
+- [x] **M4 — Full Observatory UI Overhaul (Zero Slop)**
   - Neutral obsidian palette (`#0b0d12`), hairline `1px` borders, clean neo-grotesk sans + tabular monospace *only* for numerical coordinates/clocks/magnitudes. Zero neon-blue glow / heavy blur clutter.
   - Unified command/search palette (`/` or `Ctrl+K`) across stars, Bayer/HIP/HD, constellations, planets, moons, DSOs, comets, meteor showers — with fuzzy matching and smooth camera slew/fly-to.
   - Collapsible Object Inspector drawer with rich astronomical telemetry (designation hierarchy, constellation, mag, B-V / temp / spectral type, true ly + pc, J2000 & of-date RA/Dec, live Alt/Az, rise/transit/set times, visibility badge/arc, physical notes).

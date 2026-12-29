@@ -30,6 +30,9 @@ function withDefaults(source) {
   return filled;
 }
 
+// Longer than any real token; links are untrusted.
+const MAX_TOKEN_LENGTH = 128;
+
 export function createObjectRegistry(sources = []) {
   const byKind = new Map(); // insertion order is the search tie-break
 
@@ -60,6 +63,33 @@ export function createObjectRegistry(sources = []) {
         seen.add(key);
         return true;
       }).slice(0, limit);
+    },
+
+    // 'kind:token' naming the object in a link, or null. A token holds no array position, so it
+    // stays valid when the catalogs are rebuilt. A source whose ids are positions gives its own
+    // token(id) and resolveToken(token); for the others the id is the token.
+    token(selection) {
+      const source = selection ? byKind.get(selection.kind) : undefined;
+      if (!source || !source.has(selection.id)) return null;
+      const token = source.token ? source.token(selection.id) : String(selection.id);
+      return token === null ? null : `${selection.kind}:${token}`;
+    },
+
+    // Promise of the selection a token names, or of null. Never rejects.
+    async resolve(text) {
+      if (typeof text !== 'string' || text.length > 2 * MAX_TOKEN_LENGTH) return null;
+      const colon = text.indexOf(':');
+      const token = text.slice(colon + 1);
+      const source = byKind.get(text.slice(0, colon));
+      if (colon < 0 || !source || !token || token.length > MAX_TOKEN_LENGTH) return null;
+      try {
+        let id;
+        if (source.resolveToken) id = await source.resolveToken(token);
+        else id = source.has(token) ? token : null;
+        return id === null ? null : { kind: source.kind, id };
+      } catch {
+        return null;
+      }
     },
 
     same(a, b) {

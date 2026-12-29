@@ -2,7 +2,7 @@
 // the date, so update(utcMs) must be called before position().
 import * as Astronomy from 'astronomy-engine';
 import { hourlyRate, isActive, nextLongitude, radiantAt, shownZhr, sunLongitudeAt } from '../astro/meteors.js';
-import { moonDrop, moonSkyBrightness } from '../astro/moonlight.js';
+import { moonDrop, moonLoss, moonSkyBrightness } from '../astro/moonlight.js';
 import { nakedEyeLimit, nightLuminance, twilightLimitOffset } from '../astro/night-sky.js';
 import { normalize } from '../data/designation.js';
 import { fuzzyScore } from '../data/fuzzy.js';
@@ -39,12 +39,16 @@ export function createShowerSource(showers = SHOWERS) {
     const altDeg = Math.asin(Math.max(-1, Math.min(1, m[3] * v[0] + m[4] * v[1] + m[5] * v[2]))) / DEG;
     const bortle = env.bortle ?? 4;
     const moon = moonAt(env);
-    const drop = moonDrop(nightLuminance(90, bortle), moonSkyBrightness(moon.altDeg, moon.phaseAngleDeg));
-    const limit = Math.min(6.5, nakedEyeLimit(bortle) - drop) + twilightLimitOffset(env.sky.sunAltDeg);
+    const night = nightLuminance(90, bortle);
+    const moonNl = moonSkyBrightness(moon.altDeg, moon.phaseAngleDeg);
+    const limitWith = (drop) => Math.min(6.5, nakedEyeLimit(bortle) - drop) + twilightLimitOffset(env.sky.sunAltDeg);
+    // The drawn meteors follow the drawn stars; the rate given in words is the observer's.
+    const limit = limitWith(moonDrop(night, moonNl));
+    const seenLimit = limitWith(moonLoss(nakedEyeLimit(bortle), night, moonNl));
     const world = [0, 1, 2].map((r) => m[3 * r] * v[0] + m[3 * r + 1] * v[1] + m[3 * r + 2] * v[2]);
     return {
       lon: now, moon, limit, altDeg, radiant: world,
-      perHour: hourlyRate(shownZhr(shower, now), shower.r, altDeg, limit),
+      perHour: hourlyRate(shownZhr(shower, now), shower.r, altDeg, seenLimit),
     };
   }
 

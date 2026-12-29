@@ -213,7 +213,7 @@ test('twinkle: stars flicker by default, not with twinkle=0, reduced motion or t
     await page.waitForLoadState('networkidle');
     // Outside test=1 the Milky Way is baked and fades in after the first frame; wait it out.
     await page.waitForTimeout(3000);
-    await page.addStyleTag({ content: '.panel,#hints,#sky-labels{visibility:hidden!important}' });
+    await page.addStyleTag({ content: '#ui,#sky-labels{visibility:hidden!important}' });
     const frame = () => page.screenshot();
     const first = await frame();
     let most = 0;

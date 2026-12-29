@@ -1,6 +1,6 @@
 // AC 5-7, 10, 12: sky brightness, colour and the ground against it.
 import { test, expect, open, state, DAY, NIGHT } from './helpers.js';
-import { sample, skyAt, expandPanel, setTime } from './m3a-helpers.js';
+import { sample, skyAt, setTime } from './m3a-helpers.js';
 import { sun, sunAt, sunAzimuth, predictedSky } from './sky.js';
 import { horizonProfile, sampleHorizon } from '../../src/js/render/horizon-profile.js';
 
@@ -15,7 +15,6 @@ function matches(got, want, label) {
 
 test('zenith: darkens in order, never brightens, matches the model; blue by day', async ({ page }) => {
   await open(page, { ...bare, t: sunAt(10), alt: 90 });
-  await expandPanel(page);
   const { width, height } = page.viewportSize();
   const zenith = () => sample(page, width / 2, height / 2, 25);
 
@@ -53,7 +52,6 @@ test('horizon sky towards and away from the Sun matches the model; warmer under 
   for (const offset of [0, 180]) {
     const view = (sunAzimuth(sunAt(-4)) + offset) % 360;
     await open(page, { ...bare, t: sunAt(-1), az: view, alt: 15 });
-    await expandPanel(page);
     for (const h of CHECKED) {
       const iso = sunAt(h);
       await setTime(page, iso);
@@ -102,7 +100,6 @@ test('the treeline is darker than the sky above it in all six states', async ({ 
   const towards = Math.round(sunAzimuth(sunAt(-4)));
   for (const az of [towards, (towards + 180) % 360]) {
     await open(page, { ...bare, t: sunAt(-3), az, alt: 8 });
-    await expandPanel(page);
     for (const [name, iso] of [['day', DAY], ['civil', sunAt(-3)], ['nautical', sunAt(-9)], ['astronomical', sunAt(-15)], ['night', sunAt(-25)]]) {
       await setTime(page, iso);
       measured.push({ name, az, ...(await groundAndSky(page, az)) });

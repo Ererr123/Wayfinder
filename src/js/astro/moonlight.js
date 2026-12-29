@@ -68,6 +68,18 @@ export function moonDrop(night, moonNl) {
   return limitFromSky(skyMagnitude(dark)) - limitFromSky(skyMagnitude(dark + moonNl));
 }
 
+// Magnitudes a site with naked-eye limit nelm really loses. moonDrop alone, taken off the site's
+// limit, leaves a dark site deeper under a bright Moon than a poorer one, though both skies are
+// then almost the same. So the limit moves to that of the whole sky's brightness, and the site's
+// own excess over the formula counts only for the share of the sky that is still its own.
+export function moonLoss(nelm, night, moonNl) {
+  if (!(moonNl > 0)) return 0;
+  const dark = nightBrightness(night);
+  const total = dark + moonNl;
+  const excess = nelm - limitFromSky(skyMagnitude(dark));
+  return nelm - limitFromSky(skyMagnitude(total)) - (excess * dark) / total;
+}
+
 // Contrast left to the Milky Way.
 export function milkyWayFactor(night, moonNl) {
   const dark = nightBrightness(night);

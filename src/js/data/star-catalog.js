@@ -119,6 +119,7 @@ export async function loadStarCatalog({ baseUrl, fetchFn = fetch }) {
 
     return {
       index,
+      id: names.id,
       name: names.proper,
       // Best catalog label apart from the proper name, so it can sit under the name.
       designation: designation({ ...names, proper: null }),
@@ -187,6 +188,27 @@ export async function loadStarCatalog({ baseUrl, fetchFn = fetch }) {
     return deepPromise;
   }
 
+  // Built on first use, and again when the deep tier arrives.
+  let lookup = null;
+  function lookups() {
+    if (lookup?.parts === loaded.length) return lookup;
+    const ids = new Map();
+    const hips = new Map();
+    for (const { cols, tier } of loaded) {
+      const found = new Map();
+      for (let row = 0; row < tier.count; row++) {
+        ids.set(cols.id[row], tier.offset + row);
+        const hip = cols.hip[row];
+        const held = found.get(hip);
+        if (hip && (held === undefined || tier.mag[row] < tier.mag[held])) found.set(hip, row);
+      }
+      // A startup star keeps its number whatever loads later.
+      for (const [hip, row] of found) if (!hips.has(hip)) hips.set(hip, tier.offset + row);
+    }
+    lookup = { parts: loaded.length, ids, hips };
+    return lookup;
+  }
+
   let names = null;
 
   function properNames() {
@@ -240,6 +262,9 @@ export async function loadStarCatalog({ baseUrl, fetchFn = fetch }) {
     constellationCentre,
     indexOfHip: (hip) => byHip.get(hip) ?? -1,
     indexOfName: (name) => byName.get(name) ?? -1,
+    // By HYG id, and by the star a HIP number stands for in a link; -1 if not loaded.
+    indexOfId: (id) => lookups().ids.get(id) ?? -1,
+    hipOwner: (hip) => byHip.get(hip) ?? lookups().hips.get(hip) ?? -1,
 
     search(query, limit = 8) {
       const number = /^(hip|hd) ?(\d+)$/.exec(normalize(query));

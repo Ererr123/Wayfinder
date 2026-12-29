@@ -4,6 +4,7 @@ import * as Astronomy from 'astronomy-engine';
 import { horizonProfile, sampleHorizon } from '../../src/js/render/horizon-profile.js';
 import { test, expect, open, state, star, horizontal, pinhole, peaks, hideOverlays, DEG, SITE, NIGHT } from './helpers.js';
 import { rows } from './data.js';
+import { search, openSearch, openTime, field, infoRow, infoValue } from './ui.js';
 
 const shots = fileURLToPath(new URL('../screenshots', import.meta.url));
 const core = rows('core');
@@ -19,18 +20,12 @@ const frames = (page, n = 5) => page.evaluate((n) => new Promise((done) => {
 }), n);
 const zoom = async (page, dy) => {
   const { width, height } = page.viewportSize();
-  await page.mouse.move(width / 2, height / 2);
+  await page.mouse.move(width / 2, height * 0.3); // clear of the phone's inspector sheet
   const before = (await state(page)).fov;
   await page.mouse.wheel(0, dy);
   await expect.poll(async () => (await state(page)).fov).not.toBe(before);
   await frames(page);
 };
-const search = async (page, q) => {
-  await page.locator('#search-input').fill(q);
-  return page.locator('.result-item');
-};
-const row = (page, id) => page.locator('.info-row', { has: page.locator(`#${id}`) });
-
 // ---- Loading ----
 test('startup loads only the manifest and core files, within 2 s', async ({ page, net }) => {
   await open(page);
@@ -99,16 +94,35 @@ for (const [q, first] of [
 
 test('search stays under 50 ms and returns at most 8', async ({ page }) => {
   await open(page);
-  const times = await page.evaluate(() => ['a', 'al', 'alpha', 'ori', 'hip 1', '1', 'zzzz'].map((q) => {
-    const input = document.getElementById('search-input');
-    input.value = q;
-    const t = performance.now();
-    input.dispatchEvent(new Event('input')); // synchronous: query plus result rows
-    return { q, ms: performance.now() - t, n: document.querySelectorAll('.result-item').length };
-  }));
-  for (const t of times) {
-    expect(t.ms, t.q).toBeLessThan(50);
-    expect(t.n, t.q).toBeLessThanOrEqual(8);
+  // "hip 1" lives in the deep tier: fetch it first, so that searching is timed and not the download.
+  await search(page, 'hip 1');
+  await expect(page.locator('#palette')).toContainText(/No match|HIP 1/);
+  for (const q of ['a', 'al', 'alpha', 'ori', 'hip 1', '1', 'zzzz']) {
+    const t = await page.evaluate((q) => new Promise((done) => {
+      const input = document.getElementById('palette-input');
+      const list = document.getElementById('palette-list');
+      const status = document.querySelector('#palette .status');
+      const answered = () => list.children.length > 0 || status.textContent === 'No match';
+      let most = 0;
+      let start = performance.now();
+      // Numbers wait 350 ms on purpose before searching: start the clock when that ends.
+      const timer = window.setTimeout;
+      window.setTimeout = (fn, ms, ...rest) => timer(ms === 350 ? () => { start = performance.now(); fn(); } : fn, ms, ...rest);
+      const watch = new MutationObserver(() => {
+        most = Math.max(most, list.children.length);
+        if (!answered()) return;
+        watch.disconnect();
+        window.setTimeout = timer;
+        done({ ms: performance.now() - start, n: most });
+      });
+      input.value = '';
+      input.dispatchEvent(new Event('input'));
+      watch.observe(list.parentNode, { childList: true, subtree: true, characterData: true });
+      input.value = q;
+      input.dispatchEvent(new Event('input'));
+    }), q);
+    expect(t.ms, q).toBeLessThan(50);
+    expect(t.n, q).toBeLessThanOrEqual(8);
   }
 });
 
@@ -124,7 +138,7 @@ for (const [kind, value] of [['hip', deepHip.hip], ['hd', deepHd.hd]]) {
     await hits.first().click();
     await expect(page.locator('#info-panel')).toBeVisible();
     await expect(page.locator('#info-panel')).not.toContainText(/NaN|undefined|null/);
-    await expect(row(page, 'i-mag')).toContainText((kind === 'hip' ? deepHip : deepHd).mag.toFixed(2));
+    await expect(infoValue(page, 'Magnitude')).toContainText((kind === 'hip' ? deepHip : deepHd).mag.toFixed(2));
     await zoom(page, -800);
     expect(deepRequests(net)).toBe(1);
   });
@@ -151,7 +165,7 @@ test('a slow deep load does not reopen a list for abandoned input', async ({ pag
   release();
   await expect.poll(async () => (await info(page)).deepState).toBe('ready');
   await frames(page);
-  await expect(page.locator('.result-item')).toHaveCount(0);
+  await expect(page.locator('#palette-list [role=option]')).toHaveCount(0);
 });
 
 test('a failed search-triggered load is quiet and the next keystroke retries', async ({ page, net }) => {
@@ -171,17 +185,19 @@ test('a failed search-triggered load is quiet and the next keystroke retries', a
 // The deep tier waits 350 ms, so half-typed numbers do not fetch it.
 test('typing "hip 32349" never fetches the deep tier', async ({ page, net }) => {
   await open(page);
-  const input = page.locator('#search-input');
+  await openSearch(page);
+  const input = page.locator('#palette-input');
   await input.pressSequentially('hip 32349', { delay: 80 });
-  await expect(page.locator('.result-item').first()).toContainText('Sirius');
+  await expect(page.locator('#palette-list [role=option]').first()).toContainText('Sirius');
   await page.waitForTimeout(600);
   expect(deepRequests(net)).toBe(0);
 });
 
 test('typing a deep-only number fetches the deep tier once', async ({ page, net }) => {
   await open(page);
-  await page.locator('#search-input').pressSequentially(`hip ${deepHip.hip}`, { delay: 80 });
-  await expect(page.locator('.result-item')).toHaveCount(1);
+  await openSearch(page);
+  await page.locator('#palette-input').pressSequentially(`hip ${deepHip.hip}`, { delay: 80 });
+  await expect(page.locator('#palette-list [role=option]')).toHaveCount(1);
   expect(deepRequests(net)).toBe(1);
 });
 
@@ -207,20 +223,20 @@ const pickFirst = async (page, q) => {
 test('inspector shows designation, constellation, colour and J2000 data', async ({ page }) => {
   await open(page);
   await pickFirst(page, 'sirius');
-  await expect(page.locator('#i-dist')).toHaveText('8.60 ly (2.64 pc)');
-  await expect(page.locator('#i-desig')).toHaveText('α CMa');
-  await expect(page.locator('#i-con')).toHaveText('CMa');
-  await expect(page.locator('#i-ci')).toHaveText('0.01');
-  await expect(row(page, 'i-ra')).toContainText('RA (J2000)');
-  await expect(row(page, 'i-dec')).toContainText('Dec (J2000)');
-  expect(await page.locator('#i-dist').evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toBe('tabular-nums');
+  await expect(infoValue(page, 'Distance')).toHaveText('8.60 ly (2.64 pc)');
+  await expect(page.locator('#info-also')).toHaveText(/^α CMa · /);
+  await expect(infoValue(page, 'Constellation')).toHaveText('Canis Major');
+  await expect(infoValue(page, 'B-V')).toHaveText('0.01');
+  await expect(infoRow(page, 'RA (J2000)')).toContainText(/RA \(J2000\)\s*06h 45m/);
+  await expect(infoRow(page, 'Dec (J2000)')).toContainText(/Dec \(J2000\)\s*-16° 4/);
+  expect(await infoValue(page, 'Distance').evaluate((e) => getComputedStyle(e).fontVariantNumeric)).toBe('tabular-nums');
 });
 
 for (const [name, text] of [['vega', /^25\.04 ly \(7\.68 pc\)$/], ['polaris', /^43[23] ly \(13[23] pc\)$/], ['betelgeuse', /^498 ly \(153 pc\)$/]]) {
   test(`distance of ${name}`, async ({ page }) => {
     await open(page);
     await pickFirst(page, name);
-    await expect(page.locator('#i-dist')).toHaveText(text);
+    await expect(infoValue(page, 'Distance')).toHaveText(text);
   });
 }
 
@@ -228,7 +244,7 @@ test('unknown distance reads "Distance unknown"', async ({ page }) => {
   const r = core.find((s) => s.dist === 0xffffffff && s.hip);
   await open(page);
   await pickFirst(page, `hip ${r.hip}`);
-  await expect(row(page, 'i-dist')).toHaveText(/Distance\s*unknown/i);
+  await expect(infoRow(page, 'Distance')).toHaveText(/Distance\s*unknown/i);
   await expect(page.locator('#info-panel')).not.toContainText(/NaN|undefined|null|100000|326156/);
 });
 
@@ -236,15 +252,16 @@ test('rows with no data are hidden', async ({ page }) => {
   const r = core.find((s) => s.ci === -32768 && s.hip);
   await open(page);
   await pickFirst(page, `hip ${r.hip}`);
-  await expect(row(page, 'i-ci')).toBeHidden();
+  await expect(infoRow(page, 'Magnitude')).toBeVisible();
+  await expect(infoRow(page, 'B-V')).toBeHidden();
 });
 
 test('a faint named star below the horizon still fills the inspector', async ({ page }) => {
   await open(page);
   await pickFirst(page, 'proxima');
   await expect(page.locator('#star-name')).toHaveText('Proxima Centauri');
-  await expect(page.locator('#i-dist')).toHaveText(/^4\.2\d ly/);
-  await expect(page.locator('#i-not-visible')).toBeVisible();
+  await expect(infoValue(page, 'Distance')).toHaveText(/^4\.2\d ly/);
+  await expect(page.locator('#info-notice')).toContainText('Below the horizon');
 });
 
 // Faded daytime stars cannot be picked, so every picking case needs a dark sky.
@@ -357,9 +374,9 @@ test('changing the year in the panel moves the drawn stars', async ({ page }) =>
   const iso = '3000-03-15T09:00:00Z';
   const want = horizontal(moved(ARCTURUS, iso), iso, { ...SITE, lon: 0 });
   await open(page, { t: '2026-03-15T09:00:00Z', lon: 0, az: want.az, alt: want.alt, fov: 20 });
-  if (await page.locator('#loc-body').isHidden()) await page.locator('#loc-header').click();
-  await page.locator('#loc-year').fill('3000');
-  await page.locator('#loc-year').press('Tab');
+  await openTime(page);
+  await field(page, 'year').fill('3000');
+  await field(page, 'year').press('Enter');
   await expect.poll(async () => Math.round((await info(page)).epochYears)).toBe(1000);
   await frames(page);
   expect(sep(await star(page, 'Arcturus'), want)).toBeLessThan(0.05);

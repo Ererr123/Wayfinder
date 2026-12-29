@@ -1,15 +1,10 @@
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { test, expect, query, ready, open, state, NIGHT } from './helpers.js';
+import { test, expect, query, ready, open, state, NIGHT, noDeviceFix } from './helpers.js';
+import { openTime, field, timeFields, openLocation, submitPlace } from './ui.js';
 
 const shots = fileURLToPath(new URL('../screenshots', import.meta.url));
 
-async function expand(page) {
-  if (await page.locator('#loc-body').isHidden()) await page.locator('#loc-header').click();
-}
-const fields = (page) => page.evaluate(() => ['year', 'month', 'day', 'time'].map((k) => document.getElementById(`loc-${k}`).value)
-  .concat(document.getElementById('loc-lst').textContent));
-const value = (page, id) => page.locator(`#loc-${id}`).inputValue();
 const json = (body) => (route) => route.fulfill({ json: body, headers: { 'access-control-allow-origin': '*' } });
 
 for (const timezoneId of ['UTC', 'Asia/Tokyo', 'America/St_Johns']) {
@@ -17,8 +12,9 @@ for (const timezoneId of ['UTC', 'Asia/Tokyo', 'America/St_Johns']) {
     test.use({ timezoneId });
     test('date and time fields are LMT at lon -122.4194', async ({ page }) => {
       await open(page, { lon: -122.4194 });
-      await expand(page);
-      expect(await fields(page)).toEqual(['2026', '12', '15', '22:50', '10:50:00 PM']);
+      await openTime(page);
+      expect(await timeFields(page)).toEqual(['2026', '12', '15', '22', '50']);
+      await expect(page.locator('#time-mode')).toHaveText('LMT');
       expect((await state(page)).utcMs).toBe(Date.parse(NIGHT));
     });
   });
@@ -26,48 +22,54 @@ for (const timezoneId of ['UTC', 'Asia/Tokyo', 'America/St_Johns']) {
 
 test('minute arrow carries the date over midnight; day and month arrows roll over', async ({ page }) => {
   await open(page, { lon: 0, t: '2026-12-31T23:59:00Z' });
-  await expand(page);
-  const time = page.locator('#loc-time');
-  await time.focus();
-  await page.keyboard.press('ArrowRight'); // minutes segment
+  await openTime(page);
+  await field(page, 'min').focus();
   await page.keyboard.press('ArrowUp');
-  await expect(time).toHaveValue('00:00');
+  expect(await timeFields(page)).toEqual(['2027', '01', '01', '00', '00']);
   expect((await state(page)).utcMs).toBe(Date.parse('2027-01-01T00:00:00Z'));
   await page.keyboard.press('ArrowDown');
-  await expect(time).toHaveValue('23:59');
+  expect(await timeFields(page)).toEqual(['2026', '12', '31', '23', '59']);
   expect((await state(page)).utcMs).toBe(Date.parse('2026-12-31T23:59:00Z'));
-  await page.locator('#loc-day').press('ArrowUp');
-  expect((await fields(page)).slice(0, 3)).toEqual(['2027', '01', '01']);
-  await page.locator('#loc-month').press('ArrowDown');
-  expect((await fields(page)).slice(0, 3)).toEqual(['2026', '12', '01']);
+  await field(page, 'day').press('ArrowUp');
+  expect((await timeFields(page)).slice(0, 3)).toEqual(['2027', '01', '01']);
+  await field(page, 'month').press('ArrowDown');
+  expect((await timeFields(page)).slice(0, 3)).toEqual(['2026', '12', '01']);
 });
 
 // Regression: arrow-key carry used to run on typed times too, so 10:59 -> 10:05 became 11:05.
 for (const [from, to] of [['10:59', '10:05'], ['14:00', '01:00'], ['01:00', '22:00'], ['01:00', '14:00']]) {
-  test(`time ${from} to ${to}, typed or picked, keeps the date`, async ({ page }) => {
+  test(`time ${from} to ${to}, typed key by key or in one go, keeps the date`, async ({ page }) => {
     const instant = Date.parse(`2026-12-16T${to}:00Z`);
     await open(page, { lon: 0, t: `2026-12-16T${from}:00Z` });
-    await expand(page);
-    const time = page.locator('#loc-time');
-    const [h, m] = to.split(':').map(Number);
-    await time.focus(); // Chromium shows this field in 12-hour form in every locale here
-    await page.keyboard.type(`${String(h % 12 || 12).padStart(2, '0')}${String(m).padStart(2, '0')}${h < 12 ? 'A' : 'P'}`);
-    await expect(time).toHaveValue(to);
+    await openTime(page);
+    const [h, m] = to.split(':');
+    await field(page, 'hour').focus();
+    await page.keyboard.type(h);
+    await field(page, 'min').focus();
+    await page.keyboard.type(m);
+    await page.keyboard.press('Enter');
     expect((await state(page)).utcMs).toBe(instant);
-    await time.fill(from);
-    await time.press('Alt+ArrowDown'); // opens the picker; must not count as a step
-    await time.fill(to); // one event, as a native picker sends
+    for (const [hh, mm] of [from.split(':'), [h, m]]) {
+      await field(page, 'hour').fill(hh); // one event each, as a paste sends
+      await field(page, 'min').fill(mm);
+      await field(page, 'min').press('Enter');
+    }
     expect((await state(page)).utcMs).toBe(instant);
   });
 }
 
-test('an emptied year is restored, not read as year 1', async ({ page }) => {
+test('an emptied year is marked and not applied, never read as year 1', async ({ page }) => {
   await open(page);
-  await expand(page);
-  await page.locator('#loc-year').fill('');
-  await page.locator('#loc-year').blur();
-  expect(await value(page, 'year')).toBe('2026');
+  await openTime(page);
+  const year = field(page, 'year');
+  await year.fill('');
+  await year.blur();
+  await expect(year).toHaveAttribute('aria-invalid', 'true');
   expect((await state(page)).utcMs).toBe(Date.parse(NIGHT));
+  await year.focus();
+  await year.press('Escape');
+  await expect(year).toHaveValue('2026');
+  await expect(year).not.toHaveAttribute('aria-invalid', 'true');
 });
 
 test.describe('timezone past the date line', () => {
@@ -80,79 +82,83 @@ test.describe('timezone past the date line', () => {
   });
 });
 
-// The panel refreshes once a second, so each wait must exceed that.
-for (const id of ['year', 'month', 'day']) {
-  test(`the running clock never overwrites a focused ${id} field`, async ({ page }) => {
+// The bar refreshes four times a second, so each wait must exceed that.
+for (const key of ['year', 'month', 'day']) {
+  test(`the running clock never overwrites a focused ${key} field`, async ({ page }) => {
     await open(page, { rate: 600 }); // ten sky minutes a second makes any overwrite obvious
-    await expand(page);
-    const el = page.locator(`#loc-${id}`);
+    await openTime(page);
+    const el = field(page, key);
     await el.focus();
     await el.press('Control+a');
     await el.press('1'); // half-typed, not committed
-    await page.waitForTimeout(2300);
+    await page.waitForTimeout(1500);
     await expect(el).toHaveValue('1');
     await expect(el).toBeFocused();
   });
 }
 
-test('the running clock never overwrites a focused time field', async ({ page }) => {
+test('the running clock never overwrites any field while a time field is focused', async ({ page }) => {
   await open(page, { rate: 600 });
-  await expand(page);
-  const time = page.locator('#loc-time');
-  await time.focus();
-  const held = await time.inputValue();
-  const lst = await page.locator('#loc-lst').textContent();
-  await page.waitForTimeout(2300);
-  await expect(time).toHaveValue(held);
-  expect(await page.locator('#loc-lst').textContent()).not.toBe(lst);
-  await time.blur();
-  await expect.poll(() => time.inputValue()).not.toBe(held);
+  await openTime(page);
+  const min = field(page, 'min');
+  await min.focus();
+  const held = await timeFields(page);
+  const before = (await state(page)).utcMs;
+  await page.waitForTimeout(1500);
+  expect(await timeFields(page)).toEqual(held);
+  expect((await state(page)).utcMs).toBeGreaterThan(before + 600000);
+  await min.blur();
+  await expect.poll(() => timeFields(page)).not.toEqual(held);
 });
 
-test('typed coordinates and address survive the running clock', async ({ page }) => {
+test('typed location text survives the running clock', async ({ page }) => {
   await open(page, { rate: 600 });
-  await expand(page);
-  for (const [id, text] of [['lat', '12.5'], ['address', 'x']]) {
-    const el = page.locator(`#loc-${id}`);
-    await el.fill(text);
-    await page.waitForTimeout(1500);
-    await expect(el).toHaveValue(text);
+  await openLocation(page);
+  for (const text of ['12.5, ', 'x']) {
+    await page.locator('#loc-query').fill(text);
+    await page.waitForTimeout(800);
+    await expect(page.locator('#loc-query')).toHaveValue(text);
   }
 });
 
 test('year 44 is accepted and stays year 44', async ({ page }) => {
   await open(page, { lon: 0 });
-  await expand(page);
-  const year = page.locator('#loc-year');
+  await openTime(page);
+  const year = field(page, 'year');
   await year.focus();
   await year.press('Control+a');
   await year.pressSequentially('44');
   await year.press('Tab');
   await expect(year).toHaveValue('44');
   expect(new Date((await state(page)).utcMs).toISOString()).toBe('0044-12-16T07:00:00.000Z');
-  await page.locator('#loc-month').fill('2');
-  await page.locator('#loc-month').press('Tab');
-  await page.locator('#loc-day').fill('29'); // 44 is a leap year
-  await page.locator('#loc-day').press('Tab'); // number inputs commit on change
+  await field(page, 'month').fill('2');
+  await field(page, 'month').press('Enter');
+  await field(page, 'day').fill('29'); // 44 is a leap year
+  await field(page, 'day').press('Enter');
   expect(new Date((await state(page)).utcMs).toISOString()).toBe('0044-02-29T07:00:00.000Z');
-  await page.locator('#loc-year').press('ArrowUp');
+  await year.press('ArrowUp');
   expect(new Date((await state(page)).utcMs).toISOString()).toBe('0045-02-28T07:00:00.000Z');
-  await page.waitForTimeout(1200);
+  await year.blur();
+  await page.waitForTimeout(600);
   await expect(year).toHaveValue('45');
 });
 
-test('apply sets the location and returns to live time', async ({ page }) => {
+// Since M4 a new place keeps the instant; Now is what returns to live time.
+test('typed coordinates set the location and keep the instant; Now goes live', async ({ page, net }) => {
+  net.nominatim = json([]);
   await open(page);
-  await expand(page);
-  await page.locator('#loc-lat').fill('-35');
-  await page.locator('#loc-lon').fill('149');
-  await page.locator('#loc-apply').click();
-  const s = await state(page);
-  expect([s.lat, s.lon, s.rate, s.az, s.alt]).toEqual([-35, 149, 1, 180, 25]);
-  expect(Math.abs(s.utcMs - Date.now())).toBeLessThan(5000);
-  await page.locator('#loc-lat').fill('95');
-  await page.locator('#loc-apply').click();
+  await submitPlace(page, '-35, 149');
+  let s = await state(page);
+  expect([s.lat, s.lon, s.rate, s.utcMs, s.az, s.alt]).toEqual([-35, 149, 0, Date.parse(NIGHT), 180, 25]);
+  await submitPlace(page, '95, 149');
+  await expect(page.locator('#loc-status')).toHaveText('No place found for that name.');
   expect((await state(page)).lat).toBe(-35);
+  await page.keyboard.press('Escape');
+  if (await page.locator('#time-now').isHidden()) await openTime(page);
+  await page.locator('#time-now').click();
+  s = await state(page);
+  expect(s.rate).toBe(1);
+  expect(Math.abs(s.utcMs - Date.now())).toBeLessThan(5000);
 });
 
 // ---- Geocoder (always stubbed) ----
@@ -162,35 +168,37 @@ test('geocoder name containing HTML renders as text', async ({ page, net }, info
   const name = '<img src=x onerror="window.__pwned=1"><b>Bold</b> town';
   net.nominatim = json(place(name));
   await open(page);
-  await expand(page);
-  await page.locator('#loc-address').fill('town');
-  const row = page.locator('.loc-suggestion');
+  await submitPlace(page, 'town');
+  const row = page.locator('#loc-results button');
   await expect(row).toHaveText(name);
-  expect(await page.locator('#loc-dropdown img, #loc-dropdown b').count()).toBe(0);
+  expect(await page.locator('#location img, #location b').count()).toBe(0);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
   await page.screenshot({ path: join(shots, `${info.project.name}-geocoder.png`) });
   await row.click();
   const s = await state(page);
-  expect([s.lat, s.lon, s.rate]).toEqual([51.5, -0.12, 1]);
+  expect([s.lat, s.lon, s.rate]).toEqual([51.5, -0.12, 0]);
+  // The chosen name reaches the top bar, also as text.
+  await expect(page.locator('#open-location')).toHaveText(name);
+  expect(await page.locator('#ui img, #ui b').count()).toBe(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
 
-for (const [label, fail] of [
-  ['HTTP 500', (route, net) => { net.ignored.add(route.request().url()); return route.fulfill({ status: 500, body: '', headers: { 'access-control-allow-origin': '*' } }); }],
-  ['network failure', (route, net) => { net.ignored.add(route.request().url()); return route.abort(); }],
-  ['invalid JSON', (route) => route.fulfill({ body: '<html>', headers: { 'access-control-allow-origin': '*' } })],
+const BROKEN = 'The location service returned an error.';
+for (const [label, message, fail] of [
+  ['HTTP 500', BROKEN, (route, net) => { net.ignored.add(route.request().url()); return route.fulfill({ status: 500, body: '', headers: { 'access-control-allow-origin': '*' } }); }],
+  ['network failure', "Can't reach the location service. Enter coordinates instead.", (route, net) => { net.ignored.add(route.request().url()); return route.abort(); }],
+  ['invalid JSON', BROKEN, (route) => route.fulfill({ body: '<html>', headers: { 'access-control-allow-origin': '*' } })],
 ]) {
-  test(`geocoder ${label} shows "Search unavailable"`, async ({ page, net }) => {
+  test(`geocoder ${label} shows a plain message`, async ({ page, net }) => {
     net.nominatim = fail;
     await open(page);
-    await expand(page);
-    await page.locator('#loc-address').fill('london');
-    await expect(page.locator('.loc-message')).toHaveText('Search unavailable');
-    await page.locator('#loc-address').press('Enter');
+    await submitPlace(page, 'london');
+    await expect(page.locator('#loc-status')).toHaveText(message);
     expect((await state(page)).lat).toBe(40);
   });
 }
 
-test('slow geocoder: typing is debounced and a stale answer never appears', async ({ page, net }) => {
+test('slow geocoder: typing asks nothing and a stale answer never appears', async ({ page, net }) => {
   const asked = [];
   net.nominatim = async (route) => {
     const q = new URL(route.request().url()).searchParams.get('q');
@@ -199,22 +207,36 @@ test('slow geocoder: typing is debounced and a stale answer never appears', asyn
     await json(place(`result for ${q}`))(route).catch(() => {});
   };
   await open(page);
-  await expand(page);
-  const address = page.locator('#loc-address');
-  await address.pressSequentially('first', { delay: 40 });
+  await openLocation(page);
+  const query = page.locator('#loc-query');
+  await query.pressSequentially('first', { delay: 40 });
+  await page.waitForTimeout(600);
+  expect(asked).toEqual([]);
+  await query.press('Enter');
   await expect.poll(() => asked).toEqual(['first']);
-  await address.press('Enter'); // nothing to pick yet
-  expect((await state(page)).lat).toBe(40);
-  await address.fill('second');
-  await expect(page.locator('.loc-suggestion')).toHaveText('result for second');
+  await query.fill('second');
+  await query.press('Enter');
+  await expect(page.locator('#loc-results button')).toHaveText('result for second');
   await page.waitForTimeout(2200);
-  await expect(page.locator('.loc-suggestion')).toHaveText('result for second');
+  await expect(page.locator('#loc-results button')).toHaveText('result for second');
   expect(asked).toEqual(['first', 'second']);
+  expect((await state(page)).lat).toBe(40);
 });
 
 // ---- Automatic location (no URL parameters) ----
-test('denied GPS falls back to the stubbed IP locator', async ({ page, net }) => {
+// README: a refusal is respected. Only a device that cannot answer leads to the IP locator.
+test('a refused permission asks no IP locator', async ({ page, net }) => {
   net.ipapi = json({ latitude: 48.85, longitude: 2.35 });
+  await page.goto('/?test=1');
+  await ready(page);
+  await page.waitForTimeout(1000);
+  expect(net.requests.filter((u) => u.includes('ipapi'))).toEqual([]);
+  expect((await state(page)).locationSource).toBe('default');
+});
+
+test('a device with no fix falls back to the stubbed IP locator', async ({ page, net }) => {
+  net.ipapi = json({ latitude: 48.85, longitude: 2.35 });
+  await page.addInitScript(noDeviceFix);
   await page.goto('/?test=1');
   await ready(page);
   await expect.poll(async () => (await state(page)).lat).toBe(48.85);
@@ -237,27 +259,27 @@ function slowIp(net) {
 }
 
 test('a late IP fix does not replace an applied position', async ({ page, net }) => {
+  await page.addInitScript(noDeviceFix);
   const release = slowIp(net);
   await page.goto('/?test=1');
   await ready(page);
-  await expand(page);
-  await page.locator('#loc-lat').fill('10');
-  await page.locator('#loc-lon').fill('20');
-  await page.locator('#loc-apply').click();
+  await submitPlace(page, '10, 20');
   release();
   await page.waitForTimeout(800);
   expect((await state(page)).lat).toBe(10);
 });
 
 test('a late IP fix does not overwrite coordinates being typed', async ({ page, net }) => {
+  await page.addInitScript(noDeviceFix);
   const release = slowIp(net);
   await page.goto('/?test=1');
   await ready(page);
-  await expand(page);
-  await page.locator('#loc-lat').fill('10');
+  await openLocation(page);
+  await page.locator('#loc-query').fill('10');
   release();
   await page.waitForTimeout(800);
-  await expect(page.locator('#loc-lat')).toHaveValue('10');
+  await expect(page.locator('#loc-query')).toHaveValue('10');
+  expect((await state(page)).locationSource).toBe('default');
 });
 
 test('a slow GPS fix does not replace a later choice', async ({ page }) => {
@@ -267,17 +289,17 @@ test('a slow GPS fix does not replace a later choice', async ({ page }) => {
     };
   });
   await open(page);
-  await expand(page);
-  await page.locator('#loc-gps').click();
-  await page.locator('#loc-lat').fill('51.5');
-  await page.locator('#loc-lon').fill('0');
-  await page.locator('#loc-apply').click();
+  await openLocation(page);
+  await page.locator('#loc-device').click();
+  await submitPlace(page, '51.5, 0');
   await page.evaluate(() => window.sendFix());
   expect((await state(page)).lat).toBe(51.5);
-  await expect(page.locator('#loc-gps')).toBeEnabled();
+  await openLocation(page);
+  await expect(page.locator('#loc-device')).toBeEnabled();
 });
 
 test('an automatic fix does not cancel a GPS request the user made', async ({ page, net }) => {
+  await page.addInitScript(noDeviceFix);
   const release = slowIp(net);
   await page.addInitScript(() => {
     let calls = 0;
@@ -288,8 +310,8 @@ test('an automatic fix does not cancel a GPS request the user made', async ({ pa
   });
   await page.goto('/?test=1');
   await ready(page);
-  await expand(page);
-  await page.locator('#loc-gps').click();
+  await openLocation(page);
+  await page.locator('#loc-device').click();
   release();
   await expect.poll(async () => (await state(page)).lat).toBe(48.85);
   await page.evaluate(() => window.sendFix());
