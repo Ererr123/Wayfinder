@@ -75,9 +75,11 @@ export function twilightLimitOffset(sunAltDeg) {
   return last[1];
 }
 
-export function drawnMagLimit({ fovLimit, bortle, sunAltDeg, cap = null, atmosphere = true }) {
+// moonDrop: magnitudes of naked-eye limit lost to moonlight (moonlight.js). It comes off the
+// site's limit before the cap at 6.5, so a very dark site has headroom to lose first.
+export function drawnMagLimit({ fovLimit, bortle, sunAltDeg, cap = null, atmosphere = true, moonDrop = 0 }) {
   let limit = atmosphere
-    ? Math.min(6.5, nakedEyeLimit(bortle)) + (fovLimit - 6.5) + twilightLimitOffset(sunAltDeg)
+    ? Math.min(6.5, nakedEyeLimit(bortle) - moonDrop) + (fovLimit - 6.5) + twilightLimitOffset(sunAltDeg)
     : fovLimit;
   if (cap != null) limit = Math.min(limit, cap);
   return limit;

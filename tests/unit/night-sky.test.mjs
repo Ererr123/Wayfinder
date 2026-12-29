@@ -99,3 +99,21 @@ test('drawnMagLimit at night, wide fov, twilight, cap, and atmosphere off', () =
   near(drawnMagLimit({ fovLimit: 6.5, bortle: 9, sunAltDeg: 20, cap: null, atmosphere: false }), 6.5, 1e-12);
   near(drawnMagLimit({ fovLimit: 6.5, bortle: 9, sunAltDeg: 20, cap: 4.5, atmosphere: false }), 4.5, 1e-12);
 });
+
+test('drawnMagLimit with moonlight', () => {
+  const at = (bortle, moonDrop, extra = {}) =>
+    drawnMagLimit({ fovLimit: 6.5, bortle, sunAltDeg: -25, moonDrop, ...extra });
+  // Without a Moon the numbers are exactly those of before.
+  for (let b = 1; b <= 9; b++) {
+    for (const sunAltDeg of [-25, -10, -3, 10]) {
+      const input = { fovLimit: 7.25, bortle: b, sunAltDeg };
+      assert.equal(drawnMagLimit({ ...input, moonDrop: 0 }), drawnMagLimit(input));
+    }
+  }
+  near(at(3, 2.2), 4.6, 1e-12);
+  // Bortle 1 reaches 7.8, so the first 1.3 mag of moonlight are above the cap.
+  near(at(1, 1.0), 6.5, 1e-12);
+  near(at(1, 2.2), 5.6, 1e-12);
+  // Without an atmosphere there is no scattered light.
+  near(at(3, 2.2, { atmosphere: false }), 6.5, 1e-12);
+});
