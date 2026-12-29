@@ -55,21 +55,28 @@ export function horizonProfile(n = 8192, seed = 1) {
     profile[i] = Math.max(0.2, ridge);
   }
 
-  // Woodland is uneven: dense stands that merge into a canopy, thin edges, open
-  // ground between. Real conifers are several times taller than wide, so narrow
-  // crowns are what make this read as trees rather than distant hills.
+  // Woodland is uneven: gentle stands that merge into soft canopies, thin edges, and open
+  // rolling ground between. Softened crowns avoid jagged sawtooth spikes along the horizon.
   const trees = [];
   function plant(az, vigour) {
-    const height = (0.28 + 0.95 * rand() * rand() + 0.35 * rand()) * vigour;
-    trees.push({ az: wrapDeg(az), height, halfWidth: height * (0.13 + rand() * 0.09) + 0.03 });
+    const height = (0.24 + 0.85 * rand() * rand() + 0.30 * rand()) * vigour;
+    const crownType = rand(); // blend of soft conifers and rounded broadleaf stands
+    trees.push({
+      az: wrapDeg(az),
+      height,
+      halfWidth: height * (0.26 + rand() * 0.16) + 0.10,
+      exponent: crownType < 0.55 ? 0.85 : 0.62,
+      wobble: 0.06 + rand() * 0.06,
+      phase: rand() * Math.PI * 2,
+    });
   }
 
-  const standCount = 15 + Math.floor(rand() * 6);
+  const standCount = 14 + Math.floor(rand() * 6);
   for (let c = 0; c < standCount; c++) {
     const center = rand() * 360;
-    const spread = 4 + rand() * 15;
+    const spread = 6 + rand() * 16;
     const vigour = 0.55 + rand() * 0.55;
-    const treeCount = Math.round(spread * (5 + rand() * 5));
+    const treeCount = Math.round(spread * (4 + rand() * 4));
     for (let t = 0; t < treeCount; t++) {
       // Averaging two uniforms thins the stand toward its edges.
       const offset = rand() + rand() - 1;
@@ -78,18 +85,17 @@ export function horizonProfile(n = 8192, seed = 1) {
   }
 
   // A few strays break up the open ground.
-  const strayCount = 18 + Math.floor(rand() * 14);
-  for (let t = 0; t < strayCount; t++) plant(rand() * 360, 0.5 + rand() * 0.5);
+  const strayCount = 16 + Math.floor(rand() * 12);
+  for (let t = 0; t < strayCount; t++) plant(rand() * 360, 0.45 + rand() * 0.45);
 
   // Keep an unmodified copy of the ridge so every tree is rooted on the terrain
   // rather than stacking on top of an earlier overlapping tree's canopy.
   const ridge = Float32Array.from(profile);
 
-  // Use the upper envelope of overlapping trees so silhouettes stay crisp and
-  // steepness cannot accumulate past the single-peak bound.
+  // Use the upper envelope of overlapping trees so silhouettes stay organic and bounded.
   const stepDeg = 360 / n;
   for (let t = 0; t < trees.length; t++) {
-    const { az, halfWidth, height } = trees[t];
+    const { az, halfWidth, height, exponent, wobble, phase } = trees[t];
     const minIdx = Math.floor((az - halfWidth) / stepDeg) - 1;
     const maxIdx = Math.ceil((az + halfWidth) / stepDeg) + 1;
     const baseAlt = sampleHorizon(ridge, az);
@@ -100,8 +106,11 @@ export function horizonProfile(n = 8192, seed = 1) {
       const dist = circularDistDeg(sampleAz, az);
       if (dist >= halfWidth) continue;
 
-      // The exponent pinches the crown into a spire above a fuller skirt.
-      const peakAlt = baseAlt + height * (1 - dist / halfWidth) ** 1.25;
+      const u = dist / halfWidth;
+      // Soft cosine shoulder blended with gentle branch modulation gives rounded natural crowns.
+      const dome = Math.cos(u * Math.PI * 0.5) ** exponent;
+      const bough = 1 + wobble * Math.sin(u * Math.PI * 4.5 + phase) * (1 - u);
+      const peakAlt = baseAlt + height * dome * bough;
       if (peakAlt > profile[idx]) {
         profile[idx] = peakAlt;
       }

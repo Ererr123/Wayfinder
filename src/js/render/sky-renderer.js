@@ -360,6 +360,7 @@ export function createSkyRenderer({
   const sunWorld = [0, -1, 0];
   const moonWorld = [0, -1, 0];
   const transmitted = [1, 1, 1];
+  const horizonLightOpts = { sunDir: sunWorld, sunColor: transmitted, moonDir: moonWorld };
   const discColor = [0, 0, 0];
   const glareColor = [0, 0, 0];
   const halo = { hue: [0, 0, 0], glow: 0, dim: 0 };
@@ -681,7 +682,6 @@ export function createSkyRenderer({
     }
 
     dome.setNight(settings.bortle, air, eqSunAlt);
-    horizon.setLight(eqSunAlt, settings.bortle, air, moonActive ? moonZenith : 0);
     milkyWay.setStrength(milkyWayStrength(milkyWayGain(settings.bortle), eqSunAlt, air, mwMoonFactor), air);
 
     if (air) sunTransmittance(sunAlt, transmitted);
@@ -696,6 +696,7 @@ export function createSkyRenderer({
     halo.glow *= glareVis;
     sun.setColor(discColor, air);
     dome.setSunLight(discColor, glareColor, halo);
+    horizon.setLight(eqSunAlt, settings.bortle, air, moonActive ? moonZenith : 0, horizonLightOpts);
 
     const fade = air ? THREE.MathUtils.clamp(1 + twilightLimitOffset(eqSunAlt) / 5, 0, 1) : 1;
     if (fade !== nightFade) {

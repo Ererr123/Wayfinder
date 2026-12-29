@@ -17,11 +17,10 @@ const fragmentShader = /* glsl */ `
   uniform float uNightVision;
   ${TONE_GLSL}
 
-  // PCG hash: integer arithmetic, so the dither is identical on every GPU.
-  float noise(uint seed) {
-    uint s = seed * 747796405u + 2891336453u;
-    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
-    return float(((w >> 22u) ^ w) >> 8u) / 16777216.0;
+  // Interleaved gradient noise (Jimenez): high-frequency blue-noise-like dither hides 8-bit
+  // banding in smooth skies without the clumpy "static filter" texture of white noise.
+  float ign(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
   }
 
   void main() {
@@ -31,11 +30,10 @@ const fragmentShader = /* glsl */ `
     if (uNightVision > 0.5) c = nightRed(c);
     c = encodeSrgb(c);
 
-    // Triangular dither of one 8-bit step hides banding in the smooth sky. Constant in time.
-    uvec2 p = uvec2(gl_FragCoord.xy);
-    uint seed = p.x + p.y * 8192u;
-    float d = (noise(seed) - noise(seed + 67108864u)) / 255.0;
-    c += uNightVision > 0.5 ? vec3(d, 0.0, 0.0) : vec3(d);
+    // Half-LSB dither masked out of near-black pixels so dark ground and night skies stay clean.
+    float peak = max(c.r, max(c.g, c.b));
+    float d = (ign(gl_FragCoord.xy) - 0.5) / 255.0 * smoothstep(0.0, 0.04, peak);
+    c = max(vec3(0.0), c + (uNightVision > 0.5 ? vec3(d, 0.0, 0.0) : vec3(d)));
     gl_FragColor = vec4(c, 1.0);
   }
 `;
