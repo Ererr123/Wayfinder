@@ -1,0 +1,17 @@
+{
+ "note": "Values shipped as OpenNGC has them although a second source disagrees or none was found.",
+ "noSecondMagnitude": ["M73", "NGC6960", "NGC6992", "NGC3372", "NGC7000", "NGC7293", "NGC7789", "NGC6543", "NGC2392", "NGC7662", "NGC3242", "NGC7009", "NGC1499", "NGC2264"],
+ "noSecondSize": ["NGC6960", "NGC6992", "NGC3372", "NGC7000", "NGC2237", "NGC2070", "NGC1499", "B33"],
+ "disputed": [
+{"id": "M97", "field": "V-Mag", "kept": 9.9, "other": 11.2, "source": "HEASARC MESSIER", "why": "sources disagree and neither is preferred"},
+{"id": "M27", "field": "V-Mag", "kept": 7.4, "other": 8.1, "source": "HEASARC MESSIER", "why": "sources disagree and neither is preferred"},
+{"id": "NGC869", "field": "V-Mag", "kept": 3.7, "other": 5.3, "source": "HEASARC LYNGACLUST (Lynga, Catalog of Open Cluster Data)", "why": "sources disagree and neither is preferred"},
+{"id": "NGC884", "field": "V-Mag", "kept": 3.8, "other": 6.1, "source": "HEASARC LYNGACLUST (Lynga, Catalog of Open Cluster Data)", "why": "sources disagree and neither is preferred"},
+{"id": "M76", "field": "MajAx", "kept": 1.12, "other": 2.0, "source": "HEASARC MESSIER", "why": "definitions of extent differ"},
+{"id": "M8", "field": "MajAx", "kept": 45.0, "other": 90.0, "source": "HEASARC MESSIER", "why": "definitions of extent differ"},
+{"id": "M16", "field": "MajAx", "kept": 120.0, "other": 7.0, "source": "HEASARC MESSIER", "why": "definitions of extent differ"},
+{"id": "M17", "field": "MajAx", "kept": 12.6, "other": 46.0, "source": "HEASARC MESSIER", "why": "definitions of extent differ"},
+{"id": "NGC6543", "field": "MajAx", "kept": 0.9, "other": 0.33, "source": "HEASARC PLNEBULAE", "why": "definitions of extent differ"},
+{"id": "NGC2392", "field": "MajAx", "kept": 0.86, "other": 0.33, "source": "HEASARC PLNEBULAE", "why": "definitions of extent differ"}
+]
+}

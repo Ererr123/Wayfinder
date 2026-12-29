@@ -1,0 +1,23 @@
+{
+ "note": "J2000 positions from HEASARC, used instead of SIMBAD, which was unavailable (error page) on the retrieval date.",
+ "service": "https://heasarc.gsfc.nasa.gov/xamin/vo/tap/sync",
+ "query": "SELECT name,ra,dec FROM <table> WHERE name IN (...)",
+ "retrieved": "2026-12-29",
+ "objects": [
+ {"id": "NGC104", "table": "globclust", "name": "NGC 104", "raDeg": 6.023625, "decDeg": -72.08127778},
+ {"id": "NGC5139", "table": "globclust", "name": "NGC 5139", "raDeg": 201.69683333, "decDeg": -47.47958333},
+ {"id": "M22", "table": "globclust", "name": "NGC 6656", "raDeg": 279.09975, "decDeg": -23.90475},
+ {"id": "M15", "table": "globclust", "name": "NGC 7078", "raDeg": 322.49304167, "decDeg": 12.167},
+ {"id": "M3", "table": "globclust", "name": "NGC 5272", "raDeg": 205.54841667, "decDeg": 28.37727778},
+ {"id": "M13", "table": "globclust", "name": "NGC 6205", "raDeg": 250.42183333, "decDeg": 36.45986111},
+ {"id": "NGC5128", "table": "rc3", "name": "NGC 5128", "raDeg": 201.37083333, "decDeg": -43.01666667},
+ {"id": "NGC253", "table": "rc3", "name": "NGC 253", "raDeg": 11.88791667, "decDeg": -25.28833333},
+ {"id": "M104", "table": "rc3", "name": "NGC 4594", "raDeg": 189.9975, "decDeg": -11.62277778},
+ {"id": "NGC4565", "table": "rc3", "name": "NGC 4565", "raDeg": 189.08583333, "decDeg": 25.98472222},
+ {"id": "M33", "table": "rc3", "name": "NGC 598", "raDeg": 23.46208333, "decDeg": 30.66027778},
+ {"id": "M31", "table": "rc3", "name": "NGC 224", "raDeg": 10.685, "decDeg": 41.26888889},
+ {"id": "M51", "table": "rc3", "name": "NGC 5194", "raDeg": 202.47208333, "decDeg": 47.19666667},
+ {"id": "M101", "table": "rc3", "name": "NGC 5457", "raDeg": 210.80208333, "decDeg": 54.34861111},
+ {"id": "M81", "table": "rc3", "name": "NGC 3031", "raDeg": 148.88958333, "decDeg": 69.06666667}
+ ]
+}

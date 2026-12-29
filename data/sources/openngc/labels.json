@@ -1,0 +1,43 @@
+{
+ "note": "Display names and types that differ from OpenNGC. Objects not listed keep the first OpenNGC common name; the other common names are search aliases.",
+ "sources": {
+  "messier": {"title": "Wikipedia, \"Messier object\", table of Messier objects", "url": "https://en.wikipedia.org/w/index.php?oldid=1392831241", "license": "CC BY-SA 4.0", "retrieved": "2026-12-29"},
+  "caldwell": {"title": "Wikipedia, \"Caldwell catalogue\"", "url": "https://en.wikipedia.org/w/index.php?oldid=1383500944", "license": "CC BY-SA 4.0", "retrieved": "2026-12-29"},
+  "brocchi": {"title": "Wikipedia, \"Brocchi's Cluster\"", "url": "https://en.wikipedia.org/w/index.php?oldid=1383859121", "license": "CC BY-SA 4.0", "retrieved": "2026-12-29"}
+ },
+ "names": [
+  {"id": "M11", "name": "Wild Duck Cluster", "aliases": [], "source": "messier"},
+  {"id": "M17", "name": "Omega Nebula", "aliases": ["Swan Nebula", "Horseshoe Nebula", "Lobster Nebula", "Checkmark Nebula"], "source": "messier"},
+  {"id": "M24", "name": "Small Sagittarius Star Cloud", "aliases": [], "source": "messier"},
+  {"id": "M40", "name": "Winnecke 4", "aliases": [], "source": "messier"},
+  {"id": "M42", "name": "Orion Nebula", "aliases": ["Great Orion Nebula"], "source": "messier"},
+  {"id": "M43", "name": "De Mairan's Nebula", "aliases": [], "source": "messier"},
+  {"id": "M44", "name": "Beehive Cluster", "aliases": ["Praesepe"], "source": "messier"},
+  {"id": "M45", "name": "Pleiades", "aliases": ["Seven Sisters", "Subaru"], "source": "messier"},
+  {"id": "M13", "name": "Hercules Globular Cluster", "aliases": ["Great Hercules Cluster"], "source": "messier"},
+  {"id": "M33", "name": "Triangulum Galaxy", "aliases": [], "source": "messier"},
+  {"id": "M76", "name": "Little Dumbbell Nebula", "aliases": [], "source": "messier"},
+  {"id": "M87", "name": "Virgo A", "aliases": [], "source": "messier"},
+  {"id": "M101", "name": "Pinwheel Galaxy", "aliases": [], "source": "messier"},
+  {"id": "NGC253", "name": "Sculptor Galaxy", "aliases": ["Silver Coin Galaxy"], "source": "caldwell"},
+  {"id": "NGC104", "name": "47 Tucanae", "aliases": [], "source": "caldwell"},
+  {"id": "NGC2070", "name": "Tarantula Nebula", "aliases": ["30 Doradus"], "source": "caldwell"},
+  {"id": "NGC2237", "name": "Rosette Nebula", "aliases": [], "source": "caldwell"},
+  {"id": "NGC4755", "name": "Jewel Box", "aliases": [], "source": "caldwell"},
+  {"id": "NGC6960", "name": "Western Veil Nebula", "aliases": ["West Veil Nebula", "Veil Nebula"], "source": "caldwell"},
+  {"id": "NGC6992", "name": "Eastern Veil Nebula", "aliases": ["East Veil Nebula", "Veil Nebula"], "source": "caldwell"},
+  {"id": "NGC3372", "name": "Carina Nebula", "aliases": ["Eta Carinae Nebula"], "source": "caldwell"},
+  {"id": "NGC891", "name": "Silver Sliver Galaxy", "aliases": [], "source": "caldwell"},
+  {"id": "IC2602", "name": "Theta Carinae Cluster", "aliases": [], "source": "caldwell"},
+  {"id": "IC2391", "name": "Omicron Velorum Cluster", "aliases": [], "source": "caldwell"},
+  {"id": "NGC7662", "name": "Blue Snowball Nebula", "aliases": [], "source": "caldwell"},
+  {"id": "NGC3242", "name": "Ghost of Jupiter", "aliases": [], "source": "caldwell"},
+  {"id": "NGC6752", "name": "Great Peacock Globular", "aliases": [], "source": "caldwell"},
+  {"id": "Cl399", "name": "Brocchi's Cluster", "aliases": ["Coathanger"], "source": "brocchi"}
+ ],
+ "types": [
+  {"id": "M24", "type": "starcloud", "reason": "listed as a Milky Way star cloud", "source": "messier"},
+  {"id": "NGC2264", "type": "open", "reason": "OpenNGC types it as cluster with nebula and names it the Christmas Tree Cluster; its magnitude is that of the stars", "source": "openngc"},
+  {"id": "Cl399", "type": "stars", "reason": "an asterism, not a cluster", "source": "brocchi"}
+ ]
+}

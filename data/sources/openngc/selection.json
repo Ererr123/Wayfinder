@@ -1,0 +1,19 @@
+{
+ "messier": "every row whose M column is set, plus M040 and Mel022 (M45); M102 is a Dup row naming M101",
+ "messierRows": {"40": "M040", "45": "Mel022"},
+ "ids": ["C014", "NGC0869", "NGC0884", "NGC6960", "NGC6992", "NGC3372", "NGC0253", "NGC5139", "ESO056-115", "NGC0292",
+  "NGC0104", "NGC7000", "NGC2237", "NGC7293", "NGC4565", "NGC0891", "NGC7789", "NGC0457", "NGC6543", "NGC2392",
+  "NGC5128", "NGC4755", "NGC3532", "NGC6397", "NGC2070", "NGC7662", "NGC3242", "NGC6752", "NGC7331", "NGC4631",
+  "NGC7009", "NGC6231", "NGC2403", "NGC1499", "NGC2264", "IC2602", "IC2391", "C041", "Mel111", "C099", "B033", "Cl399"],
+ "aliases": {"M101": ["M102"], "NGC2237": ["NGC 2244", "NGC 2239"]},
+ "aliasNotes": {"M102": "M102 is taken to be M101"},
+ "glowNone": {
+  "M45": "its light is its stars: HYG stars to 8.5 already sum to V 1.42 against a catalogued 1.2",
+  "NGC292": "drawn by the Milky Way model",
+  "ESO056-115": "drawn by the Milky Way model",
+  "M24": "drawn by the Milky Way model",
+  "C99": "drawn by the Milky Way model",
+  "NGC6960": "the axes are those of the whole Veil loop but the position is its western edge",
+  "M16": "the magnitude is that of the cluster: HEASARC MESSIER lists M16 as an open cluster 7 arcmin across"
+ }
+}

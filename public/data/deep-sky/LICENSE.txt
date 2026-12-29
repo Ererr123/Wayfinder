@@ -1,0 +1,32 @@
+objects.json: deep-sky objects
+
+Source: OpenNGC, https://github.com/mattiaverga/OpenNGC, commit d839b002484f4de9b3c3ead060df2bf12bc1e072
+Attribution: Mattia Verga and contributors
+Licence: CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/
+This file is offered under the same licence.
+
+Names: some display names are those listed in Wikipedia ("Messier object", "Caldwell
+catalogue", "Brocchi's Cluster"; CC BY-SA 4.0); revisions in data/sources/openngc/labels.json.
+
+Changes: a selection of objects, reformatted. Some magnitudes and sizes are replaced or
+removed after comparison with the secondary sources below, read through NASA HEASARC on
+2026-12-29. Only single values are taken, no text or layout; every change is listed with its
+source in data/sources/openngc/overrides.json. The terms are as found on the table pages.
+
+GLOBCLUST: W. E. Harris, Catalog of Parameters for Milky Way Globular Clusters
+  https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/globclust.html
+  "Supplied free of charge to all users. Any third party who supplies this catalog in turn to
+  other users must refer to the original source, which is the website
+  http://physwww.mcmaster.ca/~harris/Databases.html and must do so without charge of any fee."
+  Reference: Harris, W.E. 1996, AJ, 112, 1487.
+
+RC3: de Vaucouleurs et al. 1991, Third Reference Catalogue of Bright Galaxies
+  https://heasarc.gsfc.nasa.gov/W3Browse/galaxy-catalog/rc3.html
+  The printed edition is copyright Springer-Verlag New York; individual values are cited
+  here. The authors ask to be acknowledged.
+
+MESSIER  https://heasarc.gsfc.nasa.gov/W3Browse/all/messier.html
+LYNGACLUST (G. Lynga, Catalog of Open Cluster Data)
+  https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/lyngaclust.html
+MWSC (Kharchenko et al. 2013)  https://heasarc.gsfc.nasa.gov/W3Browse/star-catalog/mwsc.html
+  No terms of use are stated on these three pages.

@@ -1,0 +1,28 @@
+{
+ "name": "OpenNGC",
+ "repository": "https://github.com/mattiaverga/OpenNGC",
+ "commit": "d839b002484f4de9b3c3ead060df2bf12bc1e072",
+ "retrieved": "2026-12-29",
+ "license": "CC BY-SA 4.0",
+ "attribution": "Mattia Verga and contributors",
+ "changes": "rows.csv holds only the rows shipped, each unchanged.",
+ "files": {
+  "database_files/NGC.csv": {
+   "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/d839b002484f4de9b3c3ead060df2bf12bc1e072/database_files/NGC.csv",
+   "sha256": "e78523ee0cf278d6e6baa74ea967b2e128f5a4567912d7be56620f860b93f63c"
+  },
+  "database_files/addendum.csv": {
+   "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/d839b002484f4de9b3c3ead060df2bf12bc1e072/database_files/addendum.csv",
+   "sha256": "c93f983dda6780b76b7b2e9271a856a892627710148a982ee98101a54c642fdd"
+  },
+  "NGC_guide.txt": {
+   "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/d839b002484f4de9b3c3ead060df2bf12bc1e072/NGC_guide.txt",
+   "sha256": "d062109357745b9ece0509853e6f444985bc5b9fcb31684bff61f65da6659b6c"
+  },
+  "LICENSES/CC-BY-SA-4.0.txt": {
+   "url": "https://raw.githubusercontent.com/mattiaverga/OpenNGC/d839b002484f4de9b3c3ead060df2bf12bc1e072/LICENSES/CC-BY-SA-4.0.txt",
+   "sha256": "cde7883b9050a1104f4ac19a1572aafd6e5d7323b68351aaf51fbf4beba54966"
+  }
+ },
+ "rowsSha256Lf": "4e2904be2e14de3579867a1ca7876eba4bc5e40a93a6acc850ec466cb3608674"
+}
