@@ -6,7 +6,8 @@ import { horizonProfile, sampleHorizon } from '../../src/js/render/horizon-profi
 
 const CHECKED = [-1, -4, -8, -12, -18]; // five Sun altitudes compared with the model
 const RGB = ['r', 'g', 'b'];
-const bare = { stars: 0, lines: 0 };
+// The model being matched has no Milky Way; m3b-milky-way.spec.js covers that.
+const bare = { stars: 0, lines: 0, milkyWay: 0 };
 
 function matches(got, want, label) {
   RGB.forEach((k, i) => expect(Math.abs(got[k] - want[i]), `${label} ${k}: ${got[k].toFixed(3)} vs ${want[i].toFixed(3)}`).toBeLessThan(0.02));
@@ -116,7 +117,7 @@ test('the treeline is darker than the sky above it in all six states', async ({ 
 test('playback: the sky never jumps while the Sun crosses the horizon', async ({ page }) => {
   const start = sunAt(1.5);
   const az = Math.round(sun(start).az);
-  await open(page, { t: start, rate: 600, az, alt: 20, stars: 0, lines: 0 });
+  await open(page, { ...bare, t: start, rate: 600, az, alt: 20 });
   // One sample set per frame until the Sun is well down.
   const frames = await page.evaluate((az) => new Promise((done) => {
     const w = window.__wayfinder;
@@ -140,7 +141,8 @@ test('playback: the sky never jumps while the Sun crosses the horizon', async ({
   }
   expect(worst * 255).toBeLessThan(3);
   for (const f of frames) {
-    expect([2, 3]).toContain(f.passes);
+    // Scene, nine bloom passes and final; one more when the sky lookup is redrawn.
+    expect([11, 12]).toContain(f.passes);
     expect(f.calls).toBeLessThanOrEqual(24);
     expect(f.calls - (f.passes - 1)).toBeLessThanOrEqual(12);
   }
@@ -153,7 +155,7 @@ test('a static sky redraws nothing extra, within the draw budget', async ({ page
   const a = await read();
   const b = await read();
   expect(a.passes).toBe(b.passes);
-  expect(a.passes).toBe(2); // scene and final; the lookup is drawn only when the Sun moves
+  expect(a.passes).toBe(11); // scene, nine bloom, final; the lookup is drawn only when the Sun moves
   expect(a.calls - (a.passes - 1)).toBeLessThanOrEqual(12);
   expect(a.calls).toBeLessThanOrEqual(24);
   expect((await state(page)).utcMs).toBe(Date.parse(NIGHT));

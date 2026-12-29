@@ -168,6 +168,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     labelVersion = controller.version;
     if (viewChanged) cardinals.update(projectWorld);
     sun.setView(camera.fov, height, renderer.getPixelRatio());
+    milkyWay.setFov(camera.fov);
     limitInput.fovLimit = magLimit(camera.fov);
     limitInput.bortle = settings.bortle;
     limitInput.sunAltDeg = sunAlt;
@@ -183,6 +184,9 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     passes++;
   }
 
+  let frames = 0;
+  let milkyAt = null;
+
   function render(timestampMs) {
     if (timestampMs !== undefined) {
       controller.update(timestampMs);
@@ -194,7 +198,16 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     const still = motion?.reduced || motion?.frozen;
     stars.setAir(settings.atmosphere, settings.atmosphere && settings.twinkle && !still);
     if (settings.atmosphere && skyView.update(sunAlt)) passes++;
-    if (milkyWay.update()) passes++;
+    // Tests need the finished picture at once. Otherwise the first frame goes out without the
+    // Milky Way, which follows when its shader is ready.
+    const immediate = Boolean(motion?.frozen);
+    if (immediate || frames > 0) {
+      const now = timestampMs ?? milkyAt;
+      const dt = milkyAt === null || now === null ? 0 : Math.min(0.05, Math.max(0, (now - milkyAt) / 1000));
+      milkyAt = now;
+      if (milkyWay.update(motion?.reduced ? 1 : dt, immediate)) passes++; // reduced: no fade
+    }
+    frames++;
     draw(post.target);
     passes += post.present();
   }

@@ -51,7 +51,10 @@ test('deep tier: not at 45 deg, once below it, never again', async ({ page, net 
   expect(dataRequests(net).filter((f) => f.endsWith('deep-meta.json'))).toHaveLength(1);
   expect(await info(page)).toMatchObject({ deep: 52837 });
   expect((await state(page)).stars).toBe(61863);
-  expect((await page.evaluate(() => window.__wayfinder.stats())).calls).toBeLessThanOrEqual(12);
+  const stats = await page.evaluate(() => window.__wayfinder.stats());
+  // Bloom adds one call per pass; the scene itself keeps its budget.
+  expect(stats.calls - (stats.passes - 1), 'scene draw calls').toBeLessThanOrEqual(12);
+  expect(stats.calls).toBeLessThanOrEqual(24);
 });
 
 for (const [label, fail] of [

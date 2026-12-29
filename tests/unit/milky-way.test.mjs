@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { milkyWayStrength } from '../../src/js/render/milky-way.js';
+import { milkyWayFovGain, milkyWayStrength } from '../../src/js/render/milky-way.js';
 
 test('the Milky Way follows light pollution, twilight and moonlight', () => {
   assert.equal(milkyWayStrength(0.72, -40, true), 0.72);
@@ -13,4 +13,11 @@ test('the Milky Way follows light pollution, twilight and moonlight', () => {
 
 test('without air nothing hides it', () => {
   assert.equal(milkyWayStrength(0, 30, false), 1);
+});
+
+test('it fades away in narrow fields', () => {
+  assert.equal(milkyWayFovGain(100), 1);
+  assert.equal(milkyWayFovGain(25), 1);
+  assert.ok(milkyWayFovGain(6) < 0.15 && milkyWayFovGain(6) > 0);
+  assert.ok(milkyWayFovGain(14) > milkyWayFovGain(8) && milkyWayFovGain(14) < 1);
 });

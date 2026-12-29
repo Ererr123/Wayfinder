@@ -17,6 +17,11 @@ const FLING_TAU_MS = 180;
 const FLING_WINDOW_MS = 80; // release velocity comes from the last stretch of the drag
 const FLING_STOP_PX = 0.02; // per frame
 const MAX_STEP_MS = 50; // a stalled tab must not leap
+// Near the zenith a small move of the sky is a large turn of the view, so anchoring to the
+// pointer fades out there, and no zoom step may turn further than its own size allows.
+const ANCHOR_FULL_ALT = 60;
+const ANCHOR_NONE_ALT = 85;
+const TURN_PER_LOG_ZOOM = 60; // deg per unit of ln(fov): about 7 deg for a wheel notch
 const SAMPLES = 8;
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -64,6 +69,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   let fov = 70;
   let slew = null; // { az, alt, fov, dAz, dAlt, toFov, screenY, start }
   let followed = null; // () => { az, alt } | null
+  let aimY = 0.5; // screen height the followed object is held at, 0 = top
   let fovTarget = null; // set while a zoom is easing
   let anchorX = 0; // screen point the zoom holds still, -1..1
   let anchorY = 0;
@@ -90,6 +96,14 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   const count = () => (pointers[0].id !== null) + (pointers[1].id !== null);
   const offsetAlt = (screenY, atFov) => Math.atan((1 - 2 * screenY) * Math.tan((atFov / 2) * DEG)) / DEG;
 
+  const finite = (t) => (t && Number.isFinite(t.az) && Number.isFinite(t.alt) ? t : null);
+  const aimAlt = (targetAlt, screenY, atFov) => clamp(targetAlt - offsetAlt(screenY, atFov), ALT_MIN, ALT_MAX);
+
+  function unfollow() {
+    followed = null;
+    aimY = 0.5;
+  }
+
   function stop() {
     slew = null;
     fovTarget = null;
@@ -106,7 +120,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     },
     setView(view) {
       stop();
-      followed = null;
+      unfollow();
       apply(view.az ?? az, view.alt ?? alt, view.fov ?? fov);
     },
     // Eases to put (az, alt) at height screenY (fraction of the viewport, 0 = top), and to
@@ -114,24 +128,26 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     slewTo(targetAz, targetAlt, { screenY = 0.5, fov: toFov = fov } = {}) {
       if (!Number.isFinite(targetAz) || !Number.isFinite(targetAlt)) return;
       stop();
-      followed = null;
+      unfollow();
+      aimY = Number.isFinite(screenY) ? screenY : 0.5;
       const endFov = Number.isFinite(toFov) ? clamp(toFov, FOV_MIN, FOV_MAX) : fov;
-      const aimAlt = clamp(targetAlt - offsetAlt(screenY, endFov), ALT_MIN, ALT_MAX);
+      const endAlt = aimAlt(targetAlt, aimY, endFov);
       const dAz = wrap180(targetAz - az); // the short way round
-      if (still()) apply(az + dAz, aimAlt, endFov);
-      else slew = { az, alt, fov, dAz, dAlt: aimAlt - alt, toFov: endFov, screenY, start: null };
+      if (still()) apply(az + dAz, endAlt, endFov);
+      else slew = { az, alt, fov, dAz, dAlt: endAlt - alt, toFov: endFov, zoomed: false, start: null };
     },
     // Keeps the view on a moving object: fn() returns { az, alt }, or null to leave the view be.
     // Call after slewTo to fly there first. Dragging, panBy, setView or slewTo end it; zoom does
     // not. follow(null) ends it too.
     follow(fn) {
-      followed = fn ?? null;
+      if (fn) followed = fn;
+      else unfollow();
     },
     get following() { return followed !== null; },
     panBy(dAzDeg, dAltDeg) {
       if (!Number.isFinite(dAzDeg) || !Number.isFinite(dAltDeg)) return;
       stop();
-      followed = null;
+      unfollow();
       apply(az + dAzDeg, alt + dAltDeg, fov);
     },
     // Multiplies the field of view: below 1 zooms in.
@@ -143,18 +159,20 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     update(timestampMs) {
       const dt = lastFrame === null ? 0 : clamp(timestampMs - lastFrame, 0, MAX_STEP_MS);
       lastFrame = timestampMs;
-      const target = followed?.() ?? null;
+      const target = finite(followed?.());
+      const slewing = slew !== null;
       if (slew) {
         slew.start ??= timestampMs;
         const t = clamp((timestampMs - slew.start) / SLEW_MS, 0, 1);
         const k = easeInOut(t);
         if (target) { // land on where it is now, not where it was
+          const endFov = slew.zoomed ? (fovTarget ?? fov) : slew.toFov;
           slew.dAz = wrap180(target.az - slew.az);
-          slew.dAlt = clamp(target.alt - offsetAlt(slew.screenY, slew.toFov), ALT_MIN, ALT_MAX) - slew.alt;
+          slew.dAlt = aimAlt(target.alt, aimY, endFov) - slew.alt;
         }
-        apply(slew.az + slew.dAz * k, slew.alt + slew.dAlt * k, slew.fov * (slew.toFov / slew.fov) ** k);
+        apply(slew.az + slew.dAz * k, slew.alt + slew.dAlt * k,
+          slew.zoomed ? fov : slew.fov * (slew.toFov / slew.fov) ** k);
         if (t === 1) slew = null;
-        return;
       }
       if (fovTarget !== null) {
         let next = fovTarget * (fov / fovTarget) ** Math.exp(-dt / ZOOM_TAU_MS);
@@ -172,7 +190,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
         if (vy !== 0 && alt === before && (alt === ALT_MIN || alt === ALT_MAX)) vy = 0;
         if (dt > 0 && Math.hypot(vx, vy) * dt < FLING_STOP_PX) vx = vy = 0;
       }
-      if (target) apply(target.az, target.alt, fov);
+      if (target && !slewing) apply(target.az, aimAlt(target.alt, aimY, fov), fov);
     },
   };
 
@@ -209,11 +227,17 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     const aspect = canvas.clientWidth / canvas.clientHeight;
     screenRay(az, alt, fov, aspect, nx, ny, ray);
     viewThrough(ray, f, aspect, nx, ny, alt, solved);
-    apply(solved.az, solved.alt, f);
+    const high = clamp((alt - ANCHOR_FULL_ALT) / (ANCHOR_NONE_ALT - ANCHOR_FULL_ALT), 0, 1);
+    const hold = 1 - high * high * (3 - 2 * high);
+    const most = TURN_PER_LOG_ZOOM * Math.abs(Math.log(f / fov));
+    apply(az + hold * clamp(wrap180(solved.az - az), -most, most),
+      alt + hold * clamp(solved.alt - alt, -most, most), f);
   }
 
   function zoomTo(factor, nx, ny) {
-    slew = null;
+    // A flight to a followed object goes on; only its field of view is now the user's.
+    if (followed && slew) slew.zoomed = true;
+    else slew = null;
     vx = vy = 0;
     anchorX = nx;
     anchorY = ny;
@@ -266,7 +290,11 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     if (e.button !== 0) return;
     const slot = pointers.find((p) => p.id === null);
     if (!slot) return;
-    stop();
+    // A press may be a tap, which must not break off a flight to a followed object.
+    if (followed) {
+      fovTarget = null;
+      vx = vy = 0;
+    } else stop();
     slot.id = e.pointerId;
     slot.x = e.clientX;
     slot.y = e.clientY;
@@ -293,7 +321,8 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
       slot.x = e.clientX;
       slot.y = e.clientY;
       // The midpoint moves half as far as the finger; then zoom about it.
-      followed = null;
+      slew = null;
+      unfollow();
       drag(dx / 2, dy / 2);
       if (before > 0 && after > 0) {
         zoomAt((fov * before) / after, normalX((slot.x + other.x) / 2), normalY((slot.y + other.y) / 2));
@@ -303,7 +332,10 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     slot.x = e.clientX;
     slot.y = e.clientY;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) >= TAP_SLOP_PX) moved = true;
-    if (moved) followed = null; // a tap that wobbles does not end tracking
+    if (moved && followed) { // a tap that wobbles does not end tracking
+      slew = null;
+      unfollow();
+    }
     drag(dx, dy);
     record(e);
   });
@@ -329,6 +361,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault(); // keeps trackpad pinch from zooming the page
     const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
+    if (!Number.isFinite(px) || px === 0) return; // a sideways scroll is not a zoom
     const rate = e.ctrlKey ? PINCH_WHEEL_ZOOM_PER_PX : WHEEL_ZOOM_PER_PX;
     zoomTo(Math.exp(px * rate), normalX(e.clientX), normalY(e.clientY));
   }, { passive: false });

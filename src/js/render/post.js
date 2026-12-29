@@ -55,6 +55,16 @@ export function createFullscreen(renderer) {
         depthTest: false, depthWrite: false, blending: THREE.NoBlending,
       });
     },
+    // Resolves when the shader is linked, without stalling the page where the browser can
+    // compile in parallel.
+    compile(material, target) {
+      const probe = new THREE.Mesh(geometry, material);
+      const previous = renderer.getRenderTarget();
+      renderer.setRenderTarget(target); // the program depends on what it draws into
+      const ready = renderer.compileAsync(probe, camera);
+      renderer.setRenderTarget(previous);
+      return ready;
+    },
     render(material, target) {
       mesh.material = material;
       renderer.setRenderTarget(target);

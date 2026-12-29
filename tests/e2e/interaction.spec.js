@@ -96,13 +96,13 @@ test('wheel zooms the sky within limits and not over a panel', async ({ page }, 
   await open(page);
   await page.mouse.move(700, 450);
   await page.mouse.wheel(0, -5000);
-  await expect.poll(async () => (await state(page)).fov).toBe(10);
+  await expect.poll(async () => (await state(page)).fov).toBe(1);
   await page.mouse.wheel(0, 50000);
-  await expect.poll(async () => (await state(page)).fov).toBe(90);
+  await expect.poll(async () => (await state(page)).fov).toBe(100);
   await page.locator('#location-panel').hover();
   await page.mouse.wheel(0, -500);
   await page.waitForTimeout(300);
-  expect((await state(page)).fov).toBe(90);
+  expect((await state(page)).fov).toBe(100);
 });
 
 test('resize keeps picking and labels aligned', async ({ page }) => {

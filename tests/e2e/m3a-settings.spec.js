@@ -25,7 +25,7 @@ test('lines=0, stars=0 and bortle each change the picture; bad values are ignore
 });
 
 test('atmosphere=0: black sky, stars by day, no extinction', async ({ page }) => {
-  await open(page, { t: DAY, atmosphere: 0, stars: 0, lines: 0, alt: 70 });
+  await open(page, { t: DAY, atmosphere: 0, stars: 0, milkyWay: 0, lines: 0, alt: 70 });
   const { width, height } = page.viewportSize();
   expect((await sample(page, width / 2, height / 4, 40)).peak).toBeLessThan(2 / 255);
   const sirius = [6.752481, -16.716116];

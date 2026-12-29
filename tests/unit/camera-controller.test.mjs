@@ -122,3 +122,81 @@ test('slewTo reaches the target and field of view; follow tracks it until a drag
   send('pointermove', 450, 300, 1516);
   assert.equal(camCtl.following, false);
 });
+
+// Largest change in one frame while running.
+function biggestStep(camCtl, view, from, ms) {
+  let step = 0;
+  for (let t = from; t <= from + ms; t += 16) {
+    const before = view();
+    camCtl.update(t);
+    const after = view();
+    step = Math.max(step, Math.abs(((after.az - before.az + 540) % 360) - 180), Math.abs(after.alt - before.alt));
+  }
+  return step;
+}
+
+test('a wheel notch or a press during a followed slew does not make the view jump', () => {
+  for (const interrupt of ['wheel', 'press']) {
+    const { camCtl, send, view } = setup();
+    const target = { az: 30, alt: 40 };
+    camCtl.slewTo(target.az, target.alt);
+    camCtl.follow(() => target);
+    biggestStep(camCtl, view, 0, 128);
+    if (interrupt === 'wheel') send('wheel', 400, 300, 130, 1, { deltaY: -100, deltaMode: 0 });
+    else {
+      send('pointerdown', 400, 300, 130);
+      send('pointerup', 400, 300, 140);
+    }
+    // 150 deg in 600 ms peaks at 12 deg a frame.
+    assert.ok(biggestStep(camCtl, view, 144, 900) < 13, interrupt);
+    near(view().az, 30, 1e-6, interrupt);
+    near(view().alt, 40, 1e-6, interrupt);
+    if (interrupt === 'wheel') near(view().fov, 70 * Math.exp(-0.12), 1e-9);
+  }
+});
+
+test('follow holds the object at screenY, through zooming too', () => {
+  const { camCtl, run, view } = setup();
+  const target = { az: 90, alt: 30 };
+  const height = (v) => 30 - v.alt - Math.atan(0.4 * Math.tan((v.fov * Math.PI) / 360)) * (180 / Math.PI);
+  camCtl.slewTo(target.az, target.alt, { screenY: 0.3 });
+  camCtl.follow(() => target);
+  run(0, 700);
+  near(height(view()), 0);
+  camCtl.zoomBy(0.5);
+  run(716, 900);
+  near(height(view()), 0);
+});
+
+test('zooming by the pointer near the zenith never whips the view round', () => {
+  for (const alt of [70, 80, 89]) {
+    for (const [x, y] of [[400, 260], [430, 270], [400, 240], [340, 300], [460, 300], [0, 0]]) {
+      const { camCtl, send, view } = setup();
+      camCtl.setView({ az: 180, alt });
+      send('wheel', x, y, 0, 1, { deltaY: -100, deltaMode: 0 });
+      assert.ok(biggestStep(camCtl, view, 0, 800) < 2, `alt ${alt} at ${x},${y}`);
+      assert.ok(Math.abs(view().az - 180) < 8, `alt ${alt} at ${x},${y}: az ${view().az}`);
+    }
+  }
+});
+
+test('a follow callback that returns NaN leaves the view alone', () => {
+  const { camCtl, run, view } = setup();
+  camCtl.follow(() => ({ az: NaN, alt: 10 }));
+  run(0, 100);
+  assert.deepEqual(view(), { az: 180, alt: 25, fov: 70 });
+  camCtl.slewTo(90, 10);
+  camCtl.follow(() => ({ az: 90, alt: Infinity }));
+  run(116, 700);
+  near(view().az, 90);
+  near(view().alt, 10);
+});
+
+test('a sideways wheel event does not cancel a slew', () => {
+  const { camCtl, send, run, view } = setup();
+  camCtl.slewTo(90, 10);
+  run(0, 128);
+  send('wheel', 400, 300, 130, 1, { deltaY: 0, deltaX: 80, deltaMode: 0 });
+  run(144, 700);
+  near(view().az, 90);
+});

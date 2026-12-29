@@ -8,6 +8,12 @@ import { LAYERS, OVERLAY } from './layers.js';
 
 const WIDTH = 2048;
 const HEIGHT = 1024;
+const TILE = 256; // one tile of the map is baked per frame, 32 in all
+const FADE_IN_S = 1;
+// Telescope fields magnify the soft map into grey smoke, so little of it remains there.
+const NARROW_FOV = 8;
+const WIDE_FOV = 25;
+const NARROW_SHARE = 0.12;
 
 // Artistic values, tuned by eye.
 export const MILKY_WAY_LOOK = Object.freeze({
@@ -28,6 +34,12 @@ const smoothstep = (lo, hi, x) => {
 export function milkyWayStrength(bortleGain, sunAltDeg, atmosphere, moon = 1) {
   if (!atmosphere) return 1; // no sky to drown it: neither light pollution, twilight nor Moon
   return bortleGain * (1 - smoothstep(-18, -10, sunAltDeg)) * moon;
+}
+
+// Share of the map shown at a vertical field of view, degrees.
+export function milkyWayFovGain(fovDeg) {
+  const t = smoothstep(Math.log(NARROW_FOV), Math.log(WIDE_FOV), Math.log(fovDeg));
+  return NARROW_SHARE + (1 - NARROW_SHARE) * t;
 }
 
 // ---- Bake shader, generated from the model ----
@@ -269,28 +281,85 @@ export function createMilkyWay(renderer, fullscreen) {
   object.renderOrder = LAYERS.MILKY_WAY;
   object.frustumCulled = false;
 
+  let bake = null; // the bake material, until the map is complete
+  let linked = false;
+  let tile = 0;
   let baked = false;
+  let fade = 0;
   let strength = 0;
+  let fovGain = 1;
   let wanted = true;
-  const show = () => { object.visible = wanted && strength > 0; };
+  let generation = 0;
+  const show = () => {
+    uniforms.uStrength.value = strength * fovGain * fade;
+    object.visible = wanted && baked && uniforms.uStrength.value > 0;
+  };
   show();
+
+  const columns = WIDTH / TILE;
+  const tiles = columns * (HEIGHT / TILE);
+
+  // Draws up to `count` tiles of the map.
+  function drawTiles(count) {
+    const autoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    target.scissorTest = true;
+    for (; count > 0 && tile < tiles; count--, tile++) {
+      target.scissor.set((tile % columns) * TILE, Math.floor(tile / columns) * TILE, TILE, TILE);
+      fullscreen.render(bake, target);
+    }
+    target.scissorTest = false;
+    renderer.autoClear = autoClear;
+    if (tile < tiles) return;
+    baked = true;
+    bake.dispose();
+    bake = null;
+  }
 
   return {
     object,
-    invalidate() { baked = false; },
-    // Bakes on first need, so a daytime start pays nothing. Returns true if it drew.
-    update() {
-      if (baked || !object.visible) return false;
-      baked = true;
-      const material = fullscreen.material(bakeShader(), {});
-      fullscreen.render(material, target);
-      material.dispose();
+    invalidate() {
+      generation++;
+      bake?.dispose();
+      bake = null;
+      linked = false;
+      baked = false;
+      tile = 0;
+      fade = 0;
+      show();
+    },
+    // Compiles without blocking, then bakes a tile a frame, by day as well, so that the map is
+    // ready before dusk. `immediate` does it all at once, for tests. Returns true if it drew.
+    update(dtSeconds, immediate) {
+      if (baked) {
+        if (fade < 1) {
+          fade = immediate ? 1 : Math.min(1, fade + dtSeconds / FADE_IN_S);
+          show();
+        }
+        return false;
+      }
+      if (!bake) {
+        bake = fullscreen.material(bakeShader(), {});
+        linked = false;
+        tile = 0;
+        if (!immediate) {
+          const mine = generation;
+          fullscreen.compile(bake, target).then(() => { linked = mine === generation; });
+        }
+      }
+      if (!immediate && !linked) return false;
+      drawTiles(immediate ? tiles : 1);
+      if (immediate) fade = 1;
+      show();
       return true;
     },
     setStrength(value, extinction) {
       strength = value;
-      uniforms.uStrength.value = value;
       uniforms.uExtinction.value = extinction ? 1 : 0;
+      show();
+    },
+    setFov(fovDeg) {
+      fovGain = milkyWayFovGain(fovDeg);
       show();
     },
     setVisible(v) {
