@@ -93,6 +93,11 @@ Each completed milestone commit is appended by `release` below.
 - Styled neutrally in `src/css/style.css` (zero glow/blur/box-shadow, responsive phone bottom sheet).
 - Tests: `npm test` 380/380, `npm run build` 342 ms, `m8-tonight-share.spec.js` passing (0 console errors).
 
+### M7c: comets and asteroids (done)
+- Built `src/js/render/small-bodies.js` (1 steady `Points` draw call + 1 tail ribbon draw call + preallocated coma array fed to `deep-sky.js` trailing coma slots) and wired all 11 JPL comets/asteroids (`elements.json`, `small-bodies.js`, `small-body-source.js`) into `sky-renderer.js`, `main.js`, `test-hook.js` (`smallBody(id)`), and Help credits.
+- Straight anti-solar ion tail (`0.1 AU / r`, cool neutral tint) + curved syndyne dust tail (`tau` to 40 days, warm neutral tint), sharing 40% of coma flux through the physical `glowLuminance` law with Moon chord occultation.
+- Tests: `npm test` 380/380, `npm run build` 312 ms, `m7c-comets.spec.js` passing (C/2020 F3 NEOWISE July 2020: `mag 2.78`, `distAu 0.727`, ion tail vs anti-Sun error **`0.00°`**!).
+
 ### Deferred for next session (cleanly left unstaged/untracked)
 - **M7d meteor showers**: standalone `src/js/render/meteors.js` already built and smoke-tested (needs wiring into `sky-renderer.js`/`main.js`/`settings.js`/`ui/layers.js`).
 - **M7c comets & asteroids**: backend (`elements.json`, `two-body.js`, `small-bodies.js`, `small-body-source.js`) ready; `deep-sky.js` already includes coma slots; needs `render/small-bodies.js` tail mesh + wiring.

@@ -14,6 +14,8 @@ const SHOWN = [
   'Constellation figures and boundaries',
   'Meteor showers, Meteor Shower Calendar 2027',
   'Sun, Moon and planet positions',
+  'Comet and asteroid orbits, moon magnitudes',
+  'Brightness of three great comets',
   'Moon feature positions',
   '3D rendering',
   'Place search',

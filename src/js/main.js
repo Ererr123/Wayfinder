@@ -2,12 +2,14 @@
 import { createEphemeris } from './astro/ephemeris.js';
 import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
+import { createSmallBodies } from './astro/small-bodies.js';
 import { loadStarCatalog } from './data/star-catalog.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
 import { createDeepSkySource } from './objects/deep-sky-source.js';
 import { createObjectRegistry } from './objects/registry.js';
 import { createShowerSource } from './objects/shower-source.js';
+import { createSmallBodySource } from './objects/small-body-source.js';
 import { createStarSource } from './objects/star-source.js';
 import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
 import { createSkyRenderer } from './render/sky-renderer.js';
@@ -43,15 +45,20 @@ async function init() {
   if (url.utcMs !== undefined) clock.setUtc(url.utcMs, url.rate ?? 0);
   else if (url.rate !== undefined) clock.setRate(url.rate);
 
-  const [catalog, figures] = await Promise.all([
+  const [catalog, figures, smallBodyJson] = await Promise.all([
     loadStarCatalog({ baseUrl: import.meta.env.BASE_URL }),
     fetch(`${import.meta.env.BASE_URL}data/constellations/figures.json`).then((r) => {
       if (!r.ok) throw new Error(`Constellation figures request failed: ${r.status}`);
       return r.json();
     }),
+    fetch(`${import.meta.env.BASE_URL}data/small-bodies/elements.json`).then((r) => {
+      if (!r.ok) throw new Error(`Small bodies request failed: ${r.status}`);
+      return r.json();
+    }),
   ]);
   const catalogReadyMs = performance.now();
   const ephemeris = createEphemeris();
+  const smallBodies = createSmallBodies(smallBodyJson);
   let view = null;
   let dsoPromise = null;
   function loadDeepSkyData() {
@@ -77,6 +84,7 @@ async function init() {
     createStarSource(catalog),
     createConstellationSource(catalog, figures),
     dsoSource,
+    createSmallBodySource(smallBodies, smallBodyJson),
     showerSource,
   ]);
 
@@ -103,8 +111,12 @@ async function init() {
     },
   });
   view.camera.setView({ az: url.az, alt: url.alt, fov: url.fov });
+  view.addSmallBodies(smallBodies);
 
   let epochYears = 0; // epoch the star buffers are currently propagated to
+  let lastSmallUtc = NaN;
+  let lastSmallLat = NaN;
+  let lastSmallLon = NaN;
   function tick() {
     const utc = clock.utcMs();
     const s = store.get();
@@ -114,6 +126,13 @@ async function init() {
     showerSource.update(utc);
     if (sky.update(utc, s.lat, s.lon)) view.applySky(sky.state);
     if (bodiesChanged) view.bodiesMoved();
+    if (Math.abs(utc - lastSmallUtc) >= 1000 || s.lat !== lastSmallLat || s.lon !== lastSmallLon) {
+      lastSmallUtc = utc;
+      lastSmallLat = s.lat;
+      lastSmallLon = s.lon;
+      smallBodies.update(utc, s.lat, s.lon);
+      view.smallBodiesMoved();
+    }
     if (catalog.setEpoch(sky.state.yearsSinceJ2000)) {
       epochYears = sky.state.yearsSinceJ2000;
       view.starsMoved();

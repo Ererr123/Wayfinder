@@ -26,6 +26,7 @@ import { createFullscreen, createPost } from './post.js';
 import { createSelectionMarker } from './selection-marker.js';
 import { createSkyDome } from './sky-dome.js';
 import { createSkyView } from './sky-view.js';
+import { createSmallBodiesRenderer } from './small-bodies.js';
 import { createStarLayer } from './stars.js';
 import { sunLight } from './sun-light.js';
 import { createSun } from './sun.js';
@@ -151,6 +152,8 @@ export function createSkyRenderer({
   const equator = createEquator();
   let boundaries = null;
   let deepSky = null;
+  let smallBodyView = null;
+  let smallBodyData = null;
   let dsoObjById = null;
   let selectedDsoId = null;
   const sun = createSun();
@@ -209,6 +212,7 @@ export function createSkyRenderer({
   labelLayer.addSet(createCardinals());
   const conSource = objects?.get('constellation') ?? null;
   const dsoSource = objects?.get('dso') ?? null;
+  const smallBodySource = objects?.get('smallbody') ?? null;
   const showerSource = objects?.get('shower') ?? null;
   const conLabels = buildConstellationLabels(catalog, figureData, conSource);
 
@@ -292,6 +296,11 @@ export function createSkyRenderer({
     pos: null, mag: null, radius: null,
     priority: 6, extinction: true,
   };
+  const smallBodyPickWrap = {
+    kind: 'smallbody', ids: null, offset: 0, count: 0,
+    pos: null, mag: null, radius: null,
+    priority: -5, extinction: true,
+  };
   const activePickSets = [];
   // Double-buffered env objects: flipping reference only on meaningful light/observer changes
   // triggers deep-sky-source's reference-keyed cache with zero heap allocations.
@@ -360,6 +369,7 @@ export function createSkyRenderer({
     stars.setPixelRatio(ratio);
     planets.setPixelRatio(ratio);
     deepSky?.setPixelRatio(ratio);
+    smallBodyView?.setPixelRatio(ratio);
     meteors.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
     figures.setView(width, height, ratio);
@@ -449,6 +459,7 @@ export function createSkyRenderer({
       milkyWay.setMoon(moonBody.pos, chord);
       planets.setMoon(moonBody.pos, chord);
       deepSky?.setMoon(moonBody.pos, chord);
+      smallBodyView?.setMoon(moonBody.pos, chord);
     } else {
       moon.setState(null, ephemeris.sunGeoKm, ephemeris.moonGeoKm, false, air, sunAlt, lightInfo.obscuration);
       dsoMoonDir = noMoonDir;
@@ -457,6 +468,7 @@ export function createSkyRenderer({
       milkyWay.setMoon(noMoonDir, -1);
       planets.setMoon(noMoonDir, -1);
       deepSky?.setMoon(noMoonDir, -1);
+      smallBodyView?.setMoon(noMoonDir, -1);
     }
 
     planets.update(
@@ -581,6 +593,7 @@ export function createSkyRenderer({
       moonDrop: dsoMoonDrop,
       sunAltDeg: dsoSunAlt,
     });
+    smallBodyView?.setSky({ skyNl: dsoSkyNl, twilight: dsoTwilight, air });
 
     // Solar-eclipse scaling on dome A (gain) and M (fill): S(hEq) / S(h).
     const sTrue = twilightZenith(sunAlt);
@@ -674,6 +687,7 @@ export function createSkyRenderer({
       limit = drawnMagLimit(limitInput);
       stars.setLimits(limit, limitInput.fovLimit);
       deepSky?.setView(camera.fov, height, limitInput.fovLimit, limit);
+      smallBodyView?.setLimits(limit, limitInput.fovLimit);
       syncBodyVisuals();
     }
     updateLabels(nowMs, dtMs, viewChanged);
@@ -755,6 +769,26 @@ export function createSkyRenderer({
       updateLight();
     },
 
+    smallBodiesMoved() {
+      if (!smallBodyView) return;
+      smallBodyView.update();
+      deepSky?.setComas(smallBodyView.comas, smallBodyView.comaCount);
+      marker.moved();
+    },
+
+    addSmallBodies(smallBodies) {
+      if (smallBodyView || !smallBodies) return;
+      smallBodyData = smallBodies;
+      smallBodyView = createSmallBodiesRenderer(smallBodies, { maxPointSize });
+      eqjGroup.add(...smallBodyView.objects);
+      smallBodyView.setPixelRatio(pixelRatio);
+      smallBodyView.setLimits(limit, limitInput.fovLimit);
+      smallBodyView.setSky({ skyNl: dsoSkyNl, twilight: dsoTwilight, air: settings.atmosphere });
+      smallBodyView.setMoon(dsoMoonDir, dsoMoonChord);
+      smallBodyView.update();
+      deepSky?.setComas(smallBodyView.comas, smallBodyView.comaCount);
+    },
+
     // Kept for backwards compatibility with older callers.
     setMoonlight(gain) {
       mwMoonFactor = gain;
@@ -799,6 +833,7 @@ export function createSkyRenderer({
       });
       deepSky.setMoon(dsoMoonDir, dsoMoonChord);
       deepSky.setSelected(selectedDsoId);
+      if (smallBodyView) deepSky.setComas(smallBodyView.comas, smallBodyView.comaCount);
     },
 
     setTimeRate(rate) {
@@ -979,6 +1014,21 @@ export function createSkyRenderer({
           activePickSets.push(dsoPickWrap);
         }
       }
+      if (smallBodySource?.pickables) {
+        const sets = smallBodySource.pickables();
+        if (sets.length > 0) {
+          const src = sets[0];
+          smallBodyPickWrap.ids = src.ids;
+          smallBodyPickWrap.offset = src.offset;
+          smallBodyPickWrap.count = src.count;
+          smallBodyPickWrap.pos = src.pos;
+          smallBodyPickWrap.mag = src.mag;
+          smallBodyPickWrap.radius = src.radius;
+          smallBodyPickWrap.priority = src.priority;
+          smallBodyPickWrap.extinction = src.extinction;
+          activePickSets.push(smallBodyPickWrap);
+        }
+      }
       if (activePickSets.length === 0) return null;
 
       return pickObjects({
@@ -1007,6 +1057,23 @@ export function createSkyRenderer({
 
     meteors() {
       return { rate: meteorTotalRate, count: meteorCount };
+    },
+
+    smallBody(id) {
+      const b = smallBodyData?.byId(id);
+      if (!b || !(b.distAu > 0) || b.validity === 'none') return null;
+      applyMat3(eqjToWorld, b.pos, dsoWorldTmp);
+      projectWorld(dsoWorldTmp, dsoProjTmp);
+      const pa = smallBodyView?.tailInfo(id);
+      return {
+        x: dsoProjTmp.x,
+        y: dsoProjTmp.y,
+        mag: b.mag,
+        distAu: b.distAu,
+        ionPaDeg: pa ? pa.ionPaDeg : null,
+        dustPaDeg: pa ? pa.dustPaDeg : null,
+        sunPaDeg: pa ? pa.sunPaDeg : null,
+      };
     },
 
     dso(id) {
