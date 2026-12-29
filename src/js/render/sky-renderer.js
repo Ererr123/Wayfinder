@@ -196,8 +196,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     if (settings.atmosphere && skyView.update(sunAlt)) passes++;
     if (milkyWay.update()) passes++;
     draw(post.target);
-    post.present();
-    passes++;
+    passes += post.present();
   }
 
   return {
@@ -237,6 +236,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
       settings = next;
       horizon.setLandscape(next.landscape);
       post.setNightVision(next.nightVision);
+      post.setBloom(next.bloom);
       updateVisibility();
       updateLight();
     },

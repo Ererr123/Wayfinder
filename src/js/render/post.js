@@ -1,5 +1,7 @@
 // The scene renders into one linear half-float target; a final pass turns it into a picture.
 import * as THREE from 'three';
+import { BLOOM, createBloom } from './bloom.js';
+import { f } from './glsl.js';
 import { TONE_GLSL } from './tone-map.js';
 
 const vertexShader = /* glsl */ `
@@ -10,6 +12,8 @@ const vertexShader = /* glsl */ `
 
 const fragmentShader = /* glsl */ `
   uniform sampler2D uScene;
+  uniform sampler2D uBloom;
+  uniform vec2 uSize; // canvas, device px
   uniform float uNightVision;
   ${TONE_GLSL}
 
@@ -21,7 +25,9 @@ const fragmentShader = /* glsl */ `
   }
 
   void main() {
-    vec3 c = aces(texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb);
+    vec3 linear = texelFetch(uScene, ivec2(gl_FragCoord.xy), 0).rgb
+      + ${f(BLOOM.strength)} * texture2D(uBloom, gl_FragCoord.xy / uSize).rgb;
+    vec3 c = aces(linear);
     if (uNightVision > 0.5) c = nightRed(c);
     c = encodeSrgb(c);
 
@@ -63,7 +69,15 @@ export function createPost(renderer, fullscreen) {
   const halfFloat = renderer.extensions.has('EXT_color_buffer_float')
     || renderer.extensions.has('EXT_color_buffer_half_float');
   const type = halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType;
-  const uniforms = { uScene: { value: null }, uNightVision: { value: 0 } };
+  const black = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+  black.needsUpdate = true;
+  const uniforms = {
+    uScene: { value: null }, uBloom: { value: black }, uSize: { value: new THREE.Vector2(1, 1) },
+    uNightVision: { value: 0 },
+  };
+  // Clipped 8-bit values never reach the threshold, so bloom needs the half-float path.
+  const bloom = halfFloat ? createBloom(renderer, fullscreen) : null;
+  let glow = false;
   const final = fullscreen.material(fragmentShader, uniforms);
   let target = null;
   let wanted = -1;
@@ -79,6 +93,8 @@ export function createPost(renderer, fullscreen) {
   return {
     // Device pixels. High-density screens hide aliasing on their own, so they skip MSAA.
     resize(width, height, pixelRatio) {
+      uniforms.uSize.value.set(width, height);
+      bloom?.resize(width, height, pixelRatio);
       const samples = pixelRatio < 1.5 ? 4 : 0;
       if (samples === wanted) {
         target.setSize(width, height);
@@ -94,6 +110,15 @@ export function createPost(renderer, fullscreen) {
     },
     get target() { return target; },
     setNightVision(on) { uniforms.uNightVision.value = on ? 1 : 0; },
-    present() { fullscreen.render(final, null); },
+    setBloom(on) {
+      glow = on && bloom !== null;
+      uniforms.uBloom.value = glow ? bloom.texture : black;
+    },
+    // Returns the number of passes drawn.
+    present() {
+      const passes = glow ? bloom.render(target) : 0;
+      fullscreen.render(final, null);
+      return passes + 1;
+    },
   };
 }
