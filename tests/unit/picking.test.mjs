@@ -38,3 +38,13 @@ test('ignores stars below the horizon, behind the camera, too far or too faint',
   ])];
   assert.equal(pickStar({ ...base, tiers, magLimit: 6 }), -1);
 });
+
+test('skips stars hidden behind the horizon silhouette, by azimuth', () => {
+  // World is East-Up-South with an identity rotation; the camera looks north (-Z).
+  const rows = { east: [1, 0, 0], up: [0, 1, 0], south: [0, 0, 1] };
+  const tiers = [tier([{ pos: [0, Math.sin(Math.PI / 90), -Math.cos(Math.PI / 90)], mag: 1 }])]; // alt 2
+  const y = 100 - Math.tan(Math.PI / 90) * 100;
+  const profile = (north) => Float32Array.from([north, 0.2, 0.2, 0.2]); // samples at N, E, S, W
+  assert.equal(pickStar({ ...base, ...rows, tiers, y, horizon: profile(1) }), 0);
+  assert.equal(pickStar({ ...base, ...rows, tiers, y, horizon: profile(3) }), -1);
+});

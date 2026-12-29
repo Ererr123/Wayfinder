@@ -1,10 +1,24 @@
+// Parallax rarely supports more than three figures from 100 ly up.
+function distance({ distLy, distPc }) {
+  if (distLy == null) return 'unknown';
+  const format = distLy < 100 ? v => v.toFixed(2) : v => String(Number(v.toPrecision(3)));
+  return `${format(distLy)} ly (${format(distPc)} pc)`;
+}
+
 export function initInspector({ store, catalog, altitudeOf }) {
   const $ = id => document.getElementById(id);
   const panel = $('info-panel');
   const below = $('i-not-visible');
 
+  // A missing value removes its row instead of showing a placeholder.
+  function setRow(id, text) {
+    const el = $(id);
+    el.textContent = text ?? '';
+    el.closest('.info-row').hidden = text == null;
+  }
+
   const fixed = (value, digits, unit = '') =>
-    value == null ? 'unknown' : `${value.toFixed(digits)}${unit}`;
+    value == null ? null : `${value.toFixed(digits)}${unit}`;
 
   function selectedIndex() {
     const selection = store.get().selection;
@@ -21,12 +35,16 @@ export function initInspector({ store, catalog, altitudeOf }) {
     const star = index === null ? null : catalog.getStar(index);
     panel.hidden = !star;
     if (!star) return;
-    $('star-name').textContent = star.name ?? star.designation ?? 'Unnamed star';
-    $('i-mag').textContent = fixed(star.mag, 2);
-    $('i-ra').textContent = fixed(star.raHours, 4, ' h');
-    $('i-dec').textContent = fixed(star.decDeg, 2, '°');
-    $('i-dist').textContent = fixed(star.distLy, 1, ' ly');
-    $('i-spec').textContent = star.spect ?? 'unknown';
+    $('star-name').textContent = star.name ?? star.designation;
+    $('i-desig').textContent = star.designation;
+    $('i-desig').hidden = !star.name;
+    setRow('i-con', star.con);
+    setRow('i-mag', fixed(star.mag, 2));
+    setRow('i-ci', fixed(star.ci, 2));
+    setRow('i-spec', star.spect);
+    setRow('i-dist', distance(star));
+    setRow('i-ra', fixed(star.raHours, 4, ' h'));
+    setRow('i-dec', fixed(star.decDeg, 2, '°'));
     updateHorizon();
   }
 

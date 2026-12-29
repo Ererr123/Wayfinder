@@ -3,6 +3,7 @@ import { applyMat3, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
 import { CONSTELLATION_LINES } from './data/constellation-lines.js';
 import { loadStarCatalog } from './data/star-catalog.js';
+import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
 import { createSkyRenderer } from './render/sky-renderer.js';
 import { createClock } from './state/clock.js';
 import { defaultObserver } from './state/default-observer.js';
@@ -43,11 +44,15 @@ async function init() {
   });
   view.camera.setView({ az: url.az, alt: url.alt, fov: url.fov });
 
+  let epochYears = 0; // epoch the star buffers are currently propagated to
   function tick() {
     const utc = clock.utcMs();
     const s = store.get();
     if (sky.update(utc, s.lat, s.lon)) view.applySky(sky.state);
-    if (catalog.setEpoch(sky.state.yearsSinceJ2000)) view.starsMoved();
+    if (catalog.setEpoch(sky.state.yearsSinceJ2000)) {
+      epochYears = sky.state.yearsSinceJ2000;
+      view.starsMoved();
+    }
   }
   tick(); // UI callbacks below need a valid sky before the first frame
 
@@ -69,7 +74,21 @@ async function init() {
     },
   });
   initLocationPanel({ store, clock, autoDetect: !fromUrl });
-  document.getElementById('counter').textContent = `${catalog.total} named stars`;
+
+  const camera = {};
+  let wasNarrow = false;
+  let deepDrawn = false;
+  function updateDeepTier() {
+    const narrow = view.camera.getView(camera).fov < DEEP_TIER_FOV_DEG;
+    // Only on crossing the threshold, so a failed load is retried once per zoom-in.
+    if (narrow && !wasNarrow) catalog.loadDeep().catch(() => {});
+    wasNarrow = narrow;
+    // Watch the state, not our own promise: search can start the load too.
+    if (!deepDrawn && catalog.deepState === 'ready') {
+      deepDrawn = true;
+      view.addTier(catalog.tiers[1]);
+    }
+  }
 
   window.addEventListener('resize', view.resize);
 
@@ -77,11 +96,14 @@ async function init() {
   let firstFrameMs = 0;
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; });
-  if (url.test) installTestHook({ store, clock, sky, view, catalog, ready });
+  if (url.test) {
+    installTestHook({ store, clock, sky, view, catalog, ready, epochYears: () => epochYears });
+  }
 
   function frame() {
     requestAnimationFrame(frame);
     tick();
+    updateDeepTier();
     view.render();
     if (frames < 2) {
       frames++;
@@ -93,6 +115,8 @@ async function init() {
 }
 
 init().catch((error) => {
-  document.getElementById('counter').textContent = 'Wayfinder could not start';
   console.error(error);
+  const message = document.getElementById('fatal');
+  message.textContent = 'Wayfinder could not start. Reload the page, or check that WebGL is enabled.';
+  message.hidden = false;
 });

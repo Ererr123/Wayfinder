@@ -41,6 +41,7 @@ export function createHorizon() {
 
   return {
     object,
+    profile,
     setSunAlt(deg) {
       material.color.lerpColors(night, day, THREE.MathUtils.smoothstep(deg, -6, 10));
     },

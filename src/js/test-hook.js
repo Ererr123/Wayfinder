@@ -1,7 +1,7 @@
 import { applyMat3, worldToAzAlt } from './astro/frames.js';
 
 // Read-only window for end-to-end tests; installed only with ?test=1.
-export function installTestHook({ store, clock, sky, view, catalog, ready }) {
+export function installTestHook({ store, clock, sky, view, catalog, ready, epochYears }) {
   let timing = null;
   ready.then((t) => { timing = t; });
 
@@ -33,6 +33,23 @@ export function installTestHook({ store, clock, sky, view, catalog, ready }) {
       return { ...project(az, alt), az, alt };
     },
     project,
+    catalog() {
+      const [first, deep] = catalog.tiers;
+      // The startup tier holds everything to mag 6.5, then the fainter named stars.
+      let core = 0;
+      while (core < first.count && first.mag[core] <= 6.5) core++;
+      return {
+        core,
+        named: first.count - core,
+        deep: deep?.count ?? 0,
+        deepState: catalog.deepState,
+        epochYears: epochYears(),
+      };
+    },
+    pickAt(x, y) {
+      const star = catalog.getStar(view.pickStar(x, y));
+      return star && (star.name ?? star.designation);
+    },
     luminance: () => view.luminance(),
     timing: () => timing && { ...timing },
   });

@@ -20,7 +20,7 @@ export default defineConfig({
   // Tests share nothing but the static server. Software WebGL already uses every core,
   // so parallel workers only help when a GPU does the drawing.
   fullyParallel: true,
-  workers: software ? 1 : 6,
+  workers: software ? 1 : 8,
   timeout: 90000,
   reporter: [['list']],
   webServer: external ? undefined : {

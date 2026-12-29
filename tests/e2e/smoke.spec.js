@@ -2,16 +2,17 @@ import { readdirSync, statSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { test, expect, open, ready, state, NIGHT, TWILIGHT, DAY, SITE, peaks, pinhole, horizontal } from './helpers.js';
+import { starlessCore } from './data.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const shots = join(root, 'tests', 'screenshots');
 
-// Floors measured with probe.mjs on this build (SwiftShader, Night S state):
-//   1440x900 variance 1.43e-4 with stars, 7.27e-5 with an empty catalog
-//   390x844  variance 2.70e-4 with stars, 7.30e-5 with an empty catalog
-//   max 1.0 with stars, at most 0.048 without
+// Floors measured with probe.mjs on the M2 build (Night S state; D3D11 GPU and SwiftShader):
+//   1440x900 variance 3.2e-4 with stars, 8.1-8.7e-5 with every magnitude pushed out of range
+//   390x844  variance 6.8e-4 with stars, 1.05-1.21e-4 without
+//   max ~1.0 with stars, at most 0.36 without (constellation lines)
 // The variance floor sits between the two, so a starless sky fails.
-const VARIANCE_FLOOR = 1.0e-4;
+const VARIANCE_FLOOR = 2.0e-4;
 
 test('night sky is not blank, stays within budget, loads no CSV', async ({ page, net }, info) => {
   await open(page);
@@ -27,9 +28,7 @@ test('night sky is not blank, stays within budget, loads no CSV', async ({ page,
 });
 
 test('the blank-frame check rejects a starless sky', async ({ page }) => {
-  await page.route('**/named-stars.json', (r) => r.fulfill({
-    json: { format: 1, columns: ['name', 'ra', 'dec', 'mag', 'dist_pc', 'spect', 'hip'], rows: [] },
-  }));
+  await page.route('**/stars/core.bin', (r) => r.fulfill({ body: starlessCore() }));
   await open(page);
   const lum = await page.evaluate(() => window.__wayfinder.luminance());
   expect(lum.variance).toBeLessThan(VARIANCE_FLOOR);
@@ -82,12 +81,11 @@ test('offline with no URL parameters at night: stars appear', async ({ browser, 
   });
   await page.clock.setFixedTime(new Date(NIGHT));
   await page.goto('/');
-  await expect(page.locator('#counter')).toHaveText('498 named stars');
-  await page.waitForTimeout(1500);
+  await page.waitForLoadState('networkidle');
   const png = await page.screenshot({ path: join(shots, `${info.project.name}-offline-default.png`) });
   // No hook without ?test=1: count bright pixels on the screenshot, with panels hidden.
   await page.addStyleTag({ content: '.panel,#hints,#counter,#sky-labels{visibility:hidden!important}' });
-  const bright = await page.evaluate(async (data) => {
+  const countBright = async () => page.evaluate(async (data) => {
     const img = new Image();
     img.src = `data:image/png;base64,${data}`;
     await img.decode();
@@ -101,7 +99,7 @@ test('offline with no URL parameters at night: stars appear', async ({ browser, 
     return n;
   }, (await page.screenshot()).toString('base64'));
   expect(png.length).toBeGreaterThan(0);
-  expect(bright).toBeGreaterThan(20);
+  await expect.poll(countBright).toBeGreaterThan(20);
   await expect(page.locator('#loc-lat')).toHaveValue('');
   await expect(page.locator('#loc-lat')).toHaveAttribute('placeholder', '40.0000');
   await expect(page.locator('#loc-lon')).toHaveAttribute('placeholder', '-105.0000');
@@ -112,7 +110,6 @@ test('offline with no URL parameters at night: stars appear', async ({ browser, 
 
 test('offline with the real clock and no parameters starts cleanly', async ({ page }) => {
   await page.goto('/');
-  await expect(page.locator('#counter')).toHaveText('498 named stars');
   await expect(page.locator('#loc-lst')).toHaveText(/\d+:\d\d:\d\d [AP]M/);
 });
 

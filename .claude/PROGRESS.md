@@ -28,9 +28,15 @@ Each completed milestone commit is appended by `release` below.
 - Tests: 43 unit, 17 data, 131 browser, in about 27 s (`npm run test:all`). QA showed by mutation that the orientation tests fail on a flipped sky.
 - Behaviour changes: vertical drag now follows the pointer; no idle auto-spin; changing location no longer resets the camera.
 
-### M2 phase 1: star catalog files (done; app integration next)
-- HYG licence version is recorded as "not confirmed"; check upstream before publishing.
+### M2: full star catalog (done)
+- HYG v4.2 is CC BY-SA 4.0 (confirmed from the project's licence file). The packed catalogs are derived data, so publishing them carries the same share-alike terms.
 - Barnard's Star proper motion is capped at 9999.99 in HYG (true value about 10,330 mas/yr). Flagged, not patched.
+
+- 9,026 stars at startup, 61,863 after zooming in; the browser never sees the CSV. Colours come from B-V temperature, distances show light-years and parsecs, unknown distances say so.
+- Search by proper name, Bayer or Flamsteed name, HIP or HD number. Proper motion works from year 1 to 3000.
+- Startup failure now shows a message instead of a black page.
+- Tests: 140 unit, 9 data, 219 browser, about 34 s together.
+- Known until M4: no pinch zoom on touch; the "S" label can overlap the hint text; the night treeline is faint (M3).
 
 ### Helium offload
 - 7 tasks run, 7 usable, 37 to 92 s each. All patches read in full before use.

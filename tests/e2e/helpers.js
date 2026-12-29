@@ -64,7 +64,7 @@ export const star = (page, name) => page.evaluate((n) => window.__wayfinder.star
 
 // ---- Independent oracle: astronomy-engine horizontal frame plus a pinhole camera ----
 export function horizontal(name, iso = NIGHT, site = SITE) {
-  const [ra, dec] = STARS[name];
+  const [ra, dec] = Array.isArray(name) ? name : STARS[name]; // or [raHours, decDeg]
   const time = Astronomy.MakeTime(new Date(iso));
   const obs = new Astronomy.Observer(site.lat, site.lon, 0);
   const v = new Astronomy.Vector(
@@ -87,7 +87,7 @@ export function pinhole(obj, view, size) {
 
 // ---- Pixels actually on screen ----
 export async function hideOverlays(page) {
-  await page.addStyleTag({ content: '.panel,#hints,#counter,#sky-labels,#loc-dropdown{visibility:hidden!important}' });
+  await page.addStyleTag({ content: '.panel,#hints,#sky-labels,#loc-dropdown{visibility:hidden!important}' });
 }
 
 // Decodes a screenshot inside the page and runs fn over its pixels (device px).

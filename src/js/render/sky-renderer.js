@@ -4,6 +4,7 @@ import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
 import { createHorizon } from './horizon.js';
 import { createConstellationLines, createEquator } from './lines.js';
+import { magLimit } from './mag-limit.js';
 import { pickStar } from './picking.js';
 import { createSelectionMarker } from './selection-marker.js';
 import { createSkyDome } from './sky-dome.js';
@@ -67,6 +68,8 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
   const up = [0, 0, 0];
+  const east = [0, 0, 0];
+  const south = [0, 0, 0];
   const world = [0, 0, 0];
 
   function projectWorld(v, out) {
@@ -101,6 +104,7 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
     if (labelVersion !== controller.version) {
       labelVersion = controller.version;
       cardinals.update(projectWorld);
+      stars.setMagLimit(magLimit(camera.fov));
     }
     renderer.render(scene, camera);
   }
@@ -129,6 +133,10 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
       marker.moved();
     },
 
+    addTier(tier) {
+      eqjGroup.add(stars.addTier(tier));
+    },
+
     setSelection(selection) {
       marker.set(selection);
     },
@@ -140,19 +148,24 @@ export function createSkyRenderer({ canvas, catalog, lines, labelRoot, onTap }) 
         .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
         .multiply(eqjGroup.matrix);
       const e = eqjGroup.matrix.elements;
-      up[0] = e[1];
-      up[1] = e[5];
-      up[2] = e[9];
+      for (let i = 0; i < 3; i++) { // matrix elements are column-major
+        east[i] = e[4 * i];
+        up[i] = e[4 * i + 1];
+        south[i] = e[4 * i + 2];
+      }
       return pickStar({
         tiers: catalog.tiers,
         eqjToClip: eqjToClip.elements,
         up,
+        east,
+        south,
+        horizon: horizon.profile,
         width,
         height,
         x: clientX - rect.left,
         y: clientY - rect.top,
         radiusPx: pointerType === 'touch' ? PICK_RADIUS_TOUCH : PICK_RADIUS_MOUSE,
-        magLimit: Infinity,
+        magLimit: magLimit(camera.fov), // never select a star that is not drawn
       });
     },
 

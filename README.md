@@ -2,7 +2,9 @@
 
 A planetarium that runs in the browser, built with Three.js and WebGL2. It shows
 the sky for a chosen place and time, with star search, constellation lines and a
-details panel for each named star.
+details panel for the selected star.
+Stars to magnitude 6.5 load at startup; stars to magnitude 8.5 load when you
+zoom in.
 
 All times shown are Local Mean Time (UTC + longitude / 15) at the observation
 longitude, not civil time.
@@ -10,7 +12,7 @@ longitude, not civil time.
 ## Requirements
 
 - Node.js 22.12 or newer
-- Python 3 (data script and data tests only)
+- Python 3 (rebuilding the star data and its tests only)
 
 ## Install
 
@@ -61,5 +63,13 @@ or refused.
 
 ## Data
 
-Star data comes from the [HYG database](https://github.com/astronexus/HYG-Database)
-v4.2 by David Nash, licensed CC BY-SA.
+Star data comes from the [HYG database](https://codeberg.org/astronexus/hyg)
+v4.2 by David Nash (astronexus), licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The
+packed files in `public/data/stars/` are derived from it and carry the same
+licence.
+
+To rebuild them from `data/hyg_v42.csv`:
+
+```
+python scripts/data/build_stars.py
+```

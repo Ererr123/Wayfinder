@@ -9,7 +9,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Replace 4.5M-blade `grass.js` + 2,000-group `trees.js` with a lightweight, tasteful horizon silhouette (single-digit draw calls).
   - Add headless Playwright smoke test harness (`tests/e2e/`) capturing screenshots into `tests/screenshots/` + checking zero console errors & non-blank WebGL frame.
 
-- [ ] **M2 — Offline HYG v4.2 Catalog Pipeline & Rich Star Metadata** (`Helium offload candidate`)
+- [x] **M2 — Offline HYG v4.2 Catalog Pipeline & Rich Star Metadata** (`Helium offload candidate`)
   - Python builder (`scripts/data/build_stars.py`) using `csv.DictReader` to pack ~10,000–30,000+ stars (tiered: bright core up to mag 6.5 instant load + optional deep faint tier mag 6.5–8.5 lazy-loaded) into compact binary Float32/Uint16 buffers + searchable JSON index.
   - Fix parsecs→light-years (`1 pc = 3.261563777 ly`) and handle sentinel `100000 pc`.
   - True B-V color index (`ci`) → Kelvin → realistic star RGB (fallback to spectral class).

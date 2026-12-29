@@ -86,7 +86,20 @@ button, input { font-family: inherit; }
   cursor: pointer;
 }
 .result-item:hover, .result-item:focus-visible { background: var(--hover); }
-.result-mag { color: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.result-alt { margin-left: 6px; color: var(--ink-muted); }
+.result-mag { flex-shrink: 0; margin-left: 8px; color: var(--ink-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+#fatal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(360px, 100% - 48px);
+  height: fit-content;
+  text-align: center;
+  line-height: 1.5;
+}
+/* Nothing else works once start-up has failed */
+#fatal:not([hidden]) ~ * { display: none; }
 
 /* Inspector */
 #info-panel { top: 18px; right: 18px; width: 220px; padding: 16px 16px 12px; }
@@ -106,10 +119,12 @@ button, input { font-family: inherit; }
 #star-name {
   font-size: 14px;
   font-weight: 600;
-  margin-bottom: 12px;
   padding-right: 22px;
   line-height: 1.4;
 }
+#i-desig { font-size: 12px; color: var(--ink-muted); }
+#star-name, #i-desig { overflow-wrap: anywhere; }
+#info-panel :not(.info-row) + .info-row { margin-top: 12px; }
 
 .info-row {
   display: flex;
@@ -228,15 +243,16 @@ input:focus-visible, button:focus-visible {
 .loc-suggestion:hover { background: var(--hover); }
 .loc-message { color: var(--ink-muted); }
 
-#hints, #counter {
+#hints {
   position: absolute;
   bottom: 18px;
   font-size: 11px;
   color: var(--ink-faint);
   pointer-events: none;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
 }
-#hints { left: 50%; transform: translateX(-50%); white-space: nowrap; }
-#counter { left: 18px; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 599px) {
   #hints { display: none; }

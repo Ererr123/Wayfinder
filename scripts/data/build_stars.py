@@ -36,8 +36,8 @@ EXPECTED_CONSTELLATIONS = 88
 
 SOURCE_NAME = "HYG Database v4.2"
 SOURCE_ATTRIBUTION = "David Nash (astronexus)"
-SOURCE_LICENSE = "CC BY-SA (version not confirmed)"
-SOURCE_URL = "https://github.com/astronexus/HYG-Database"
+SOURCE_LICENSE = "CC BY-SA 4.0"
+SOURCE_URL = "https://codeberg.org/astronexus/hyg"
 
 REQUIRED_COLUMNS = (
     "id",

@@ -1,8 +1,14 @@
 // Pure screen-space star picking: no three.js, no DOM.
+import { sampleHorizon } from './horizon-profile.js';
 
 const MAG_WEIGHT = 1.2; // px per magnitude, so a bright star beats a slightly closer faint one
+const RAD_TO_DEG = 180 / Math.PI;
 
-export function pickStar({ tiers, eqjToClip, up, width, height, x, y, radiusPx, magLimit }) {
+// up, east, south are the rows of eqjToWorld. With a horizon profile (deg by azimuth), stars
+// behind the silhouette are skipped; without one, only stars below altitude 0.
+export function pickStar({
+  tiers, eqjToClip, up, east, south, horizon, width, height, x, y, radiusPx, magLimit,
+}) {
   const m = eqjToClip; // column-major 4x4
   let best = -1;
   let bestScore = Infinity;
@@ -14,7 +20,8 @@ export function pickStar({ tiers, eqjToClip, up, width, height, x, y, radiusPx, 
       const px = pos[3 * i];
       const py = pos[3 * i + 1];
       const pz = pos[3 * i + 2];
-      if (up[0] * px + up[1] * py + up[2] * pz < 0) continue; // below the horizon
+      const h = up[0] * px + up[1] * py + up[2] * pz; // sine of altitude
+      if (h < 0) continue; // below the horizon
 
       const w = m[3] * px + m[7] * py + m[11] * pz + m[15];
       if (w <= 0) continue; // behind the camera
@@ -23,6 +30,13 @@ export function pickStar({ tiers, eqjToClip, up, width, height, x, y, radiusPx, 
 
       const d = Math.hypot(sx - x, sy - y);
       if (d > radiusPx) continue;
+      if (horizon) { // only for the few stars near the pointer
+        const az = Math.atan2(
+          east[0] * px + east[1] * py + east[2] * pz,
+          -(south[0] * px + south[1] * py + south[2] * pz),
+        );
+        if (Math.asin(Math.min(1, h)) * RAD_TO_DEG < sampleHorizon(horizon, az * RAD_TO_DEG)) continue;
+      }
       const score = d + MAG_WEIGHT * mag[i];
       if (score < bestScore) {
         bestScore = score;
