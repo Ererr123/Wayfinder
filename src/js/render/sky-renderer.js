@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { buildTwilightCurve, sunTransmittance } from '../astro/atmosphere.js';
 import { azAltToWorld } from '../astro/frames.js';
-import { drawnMagLimit, twilightLimitOffset } from '../astro/night-sky.js';
+import { drawnMagLimit, milkyWayGain, twilightLimitOffset } from '../astro/night-sky.js';
 import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
 import { createHorizon } from './horizon.js';
 import { createConstellationLines, createEquator } from './lines.js';
 import { magLimit } from './mag-limit.js';
+import { createMilkyWay, milkyWayStrength } from './milky-way.js';
 import { pickStar } from './picking.js';
 import { createFullscreen, createPost } from './post.js';
 import { createSelectionMarker } from './selection-marker.js';
@@ -44,7 +45,11 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
   const post = createPost(renderer, fullscreen);
   const skyView = createSkyView(renderer, fullscreen);
   const curve = buildTwilightCurve();
-  canvas.addEventListener('webglcontextrestored', () => skyView.invalidate());
+  const milkyWay = createMilkyWay(renderer, fullscreen);
+  canvas.addEventListener('webglcontextrestored', () => {
+    skyView.invalidate();
+    milkyWay.invalidate();
+  });
 
   const gl = renderer.getContext();
   const dome = createSkyDome(skyView.texture, skyView.encoded);
@@ -61,7 +66,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
   const eqdGroup = new THREE.Object3D();
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
-  eqjGroup.add(...stars.objects, figures.object, marker.object);
+  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, marker.object);
   eqdGroup.add(equator.object, sun.object);
   scene.add(dome.object, eqjGroup, eqdGroup, horizon.object);
 
@@ -100,6 +105,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
   let showAnnotations = true;
   let dirty = true; // star limits and Sun size need recomputing
   let sunAlt = -90;
+  let moonlight = 1; // M5: share of the Milky Way the Moon leaves
   let limit = 6.5;
   const sunWorld = [0, -1, 0];
   const transmitted = [1, 1, 1];
@@ -131,6 +137,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     marker.object.material.visible = showAnnotations;
     labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
     stars.setVisible(settings.stars);
+    milkyWay.setVisible(settings.milkyWay);
   }
 
   // Everything that follows from the Sun's altitude and the settings.
@@ -139,6 +146,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     dome.setSun(sunWorld, curve.gain(sunAlt), curve.fill(sunAlt));
     dome.setNight(settings.bortle, air, sunAlt);
     horizon.setLight(sunAlt, settings.bortle, air);
+    milkyWay.setStrength(milkyWayStrength(milkyWayGain(settings.bortle), sunAlt, air, moonlight), air);
     if (air) sunTransmittance(sunAlt, transmitted);
     else transmitted[0] = transmitted[1] = transmitted[2] = 1;
     // Without air the Sun is a plain white disc wherever it stands.
@@ -186,6 +194,7 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
     const still = motion?.reduced || motion?.frozen;
     stars.setAir(settings.atmosphere, settings.atmosphere && settings.twinkle && !still);
     if (settings.atmosphere && skyView.update(sunAlt)) passes++;
+    if (milkyWay.update()) passes++;
     draw(post.target);
     post.present();
     passes++;
@@ -205,6 +214,12 @@ export function createSkyRenderer({ canvas, catalog, positionOf, lines, labelRoo
       sunWorld[1] = sky.sunWorld[1];
       sunWorld[2] = sky.sunWorld[2];
       sunAlt = sky.sunAltDeg;
+      updateLight();
+    },
+
+    // 1 with no Moon in the sky, towards 0 as moonlight drowns the Milky Way.
+    setMoonlight(gain) {
+      moonlight = gain;
       updateLight();
     },
 
