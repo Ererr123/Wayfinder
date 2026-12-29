@@ -1,0 +1,3 @@
+# Generated catalogs must keep identical bytes on Windows checkouts.
+*.bin binary
+public/data/** -text

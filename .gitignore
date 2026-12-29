@@ -13,6 +13,8 @@ __pycache__/
 .claude/logs/
 .claude/STOP
 tests/screenshots/
+test-results/
+playwright-report/
 
 # Secrets & OS files
 .env
