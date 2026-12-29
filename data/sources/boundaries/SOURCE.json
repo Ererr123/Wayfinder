@@ -1,0 +1,13 @@
+{
+ "source": "The edges block of data/sources/stellarium/index.json; see data/sources/stellarium/SOURCE.json.",
+ "license": "CC BY-SA (version not stated)",
+ "comparison": {
+  "with": "CDS VI/49, Catalogue of Constellation Boundary Data (Davenhall & Leggett 1989), constbnd.dat",
+  "retrieved": "2026-12-29",
+  "url": "https://vizier.china-vo.org/ftp/cats/VI/49/constbnd.dat",
+  "sha256Lf": "865cdf4218f676eb304587c75c63231948d29cd0abe6892a8a8130c1c4fe3592",
+  "result": "Matched: the same 781 edges, corners within 2 seconds, none only in one source.",
+  "repeat": "python scripts/data/build_boundaries.py <path to constbnd.dat>"
+ },
+ "whyNotVI49": "VizieR data are free of usage in a scientific context, commercial use depends on the origin, and no redistribution licence is stated. No VI/49 file or copy of its values is kept here."
+}

@@ -1,0 +1,337 @@
+{
+ "source": "USGS Gazetteer of Planetary Nomenclature, https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MOON_nomenclature_center_pts.zip",
+ "retrieved": "2026-12-29",
+ "datum": "Moon 2000, sphere of 1737.4 km; longitude east positive",
+ "features": [
+  {
+   "name": "Mare Imbrium",
+   "lon": -14.9086,
+   "lat": 34.7244,
+   "diameterKm": 1145.5275,
+   "box": {
+    "lonWidth": 46.9176,
+    "latHeight": 36.2291
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3678"
+  },
+  {
+   "name": "Mare Serenitatis",
+   "lon": 18.3596,
+   "lat": 27.2879,
+   "diameterKm": 674.27814,
+   "box": {
+    "lonWidth": 23.3361,
+    "latHeight": 21.676
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3686"
+  },
+  {
+   "name": "Mare Tranquillitatis",
+   "lon": 30.8346,
+   "lat": 8.3487,
+   "diameterKm": 875.74884,
+   "box": {
+    "lonWidth": 28.5663,
+    "latHeight": 23.426
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3691"
+  },
+  {
+   "name": "Mare Crisium",
+   "lon": 59.1037,
+   "lat": 16.1774,
+   "diameterKm": 555.92145,
+   "box": {
+    "lonWidth": 19.0183,
+    "latHeight": 14.8452
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3671"
+  },
+  {
+   "name": "Mare Fecunditatis",
+   "lon": 53.6691,
+   "lat": -7.835,
+   "diameterKm": 840.3541,
+   "box": {
+    "lonWidth": 22.5688,
+    "latHeight": 27.8069
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3673"
+  },
+  {
+   "name": "Mare Nectaris",
+   "lon": 34.6021,
+   "lat": -15.1852,
+   "diameterKm": 339.3869,
+   "box": {
+    "lonWidth": 10.9266,
+    "latHeight": 11.1536
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3683"
+  },
+  {
+   "name": "Mare Nubium",
+   "lon": -17.2872,
+   "lat": -20.5894,
+   "diameterKm": 714.4992,
+   "box": {
+    "lonWidth": 23.8219,
+    "latHeight": 18.6289
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3684"
+  },
+  {
+   "name": "Mare Humorum",
+   "lon": -38.5716,
+   "lat": -24.4785,
+   "diameterKm": 419.66855,
+   "box": {
+    "lonWidth": 15.2153,
+    "latHeight": 12.622
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3677"
+  },
+  {
+   "name": "Mare Cognitum",
+   "lon": -22.3144,
+   "lat": -10.5308,
+   "diameterKm": 350.00912,
+   "box": {
+    "lonWidth": 11.6535,
+    "latHeight": 8.0266
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3670"
+  },
+  {
+   "name": "Mare Insularum",
+   "lon": -30.6402,
+   "lat": 7.792,
+   "diameterKm": 511.93335,
+   "box": {
+    "lonWidth": 17.0418,
+    "latHeight": 16.9414
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3680"
+  },
+  {
+   "name": "Mare Vaporum",
+   "lon": 4.09,
+   "lat": 13.2,
+   "diameterKm": 242.45752,
+   "box": {
+    "lonWidth": 9.1426,
+    "latHeight": 7.516
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3694"
+  },
+  {
+   "name": "Sinus Medii",
+   "lon": 1.03,
+   "lat": 1.63,
+   "diameterKm": 286.67413,
+   "box": {
+    "lonWidth": 8.9217,
+    "latHeight": 6.689
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/5567"
+  },
+  {
+   "name": "Mare Frigoris",
+   "lon": -0.0064,
+   "lat": 57.5923,
+   "diameterKm": 1446.4064,
+   "box": {
+    "lonWidth": 81.1683,
+    "latHeight": 15.3012
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3674"
+  },
+  {
+   "name": "Sinus Iridum",
+   "lon": -31.6653,
+   "lat": 45.0101,
+   "diameterKm": 249.28998,
+   "box": {
+    "lonWidth": 10.5567,
+    "latHeight": 7.4735
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/5565"
+  },
+  {
+   "name": "Sinus Roris",
+   "lon": -50.8588,
+   "lat": 50.2613,
+   "diameterKm": 195.04158,
+   "box": {
+    "lonWidth": 10.0441,
+    "latHeight": 4.8589
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/5569"
+  },
+  {
+   "name": "Lacus Somniorum",
+   "lon": 30.8046,
+   "lat": 37.5622,
+   "diameterKm": 424.7592,
+   "box": {
+    "lonWidth": 17.1154,
+    "latHeight": 8.2774
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3217"
+  },
+  {
+   "name": "Mare Humboldtianum",
+   "lon": 81.5428,
+   "lat": 56.9221,
+   "diameterKm": 230.78186,
+   "box": {
+    "lonWidth": 13.7443,
+    "latHeight": 6.3642
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3676"
+  },
+  {
+   "name": "Mare Marginis",
+   "lon": 86.5153,
+   "lat": 12.7019,
+   "diameterKm": 357.63223,
+   "box": {
+    "lonWidth": 12.202,
+    "latHeight": 8.7803
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3681"
+  },
+  {
+   "name": "Mare Smythii",
+   "lon": 87.0495,
+   "lat": -1.7088,
+   "diameterKm": 373.96506,
+   "box": {
+    "lonWidth": 11.7781,
+    "latHeight": 11.9511
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3689"
+  },
+  {
+   "name": "Mare Undarum",
+   "lon": 68.6589,
+   "lat": 7.4912,
+   "diameterKm": 244.84285,
+   "box": {
+    "lonWidth": 7.2506,
+    "latHeight": 6.6326
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3693"
+  },
+  {
+   "name": "Mare Orientale",
+   "lon": -94.6703,
+   "lat": -19.8655,
+   "diameterKm": 294.15512,
+   "box": {
+    "lonWidth": 10.2215,
+    "latHeight": 9.1591
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3685"
+  },
+  {
+   "name": "Oceanus Procellarum",
+   "lon": -56.6774,
+   "lat": 20.6714,
+   "diameterKm": 2592.2378,
+   "box": {
+    "lonWidth": 54.2337,
+    "latHeight": 73.6988
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/4395"
+  },
+  {
+   "name": "Tycho",
+   "lon": -11.2153,
+   "lat": -43.2958,
+   "diameterKm": 85.29377,
+   "box": {
+    "lonWidth": 3.8651,
+    "latHeight": 2.8128
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/6163"
+  },
+  {
+   "name": "Copernicus",
+   "lon": -20.0786,
+   "lat": 9.6209,
+   "diameterKm": 96.069916,
+   "box": {
+    "lonWidth": 3.2133,
+    "latHeight": 3.1685
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/1296"
+  },
+  {
+   "name": "Kepler",
+   "lon": -38.0087,
+   "lat": 8.121,
+   "diameterKm": 29.489515,
+   "box": {
+    "lonWidth": 0.9823,
+    "latHeight": 0.9725
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/2990"
+  },
+  {
+   "name": "Aristarchus",
+   "lon": -47.4901,
+   "lat": 23.7299,
+   "diameterKm": 39.994484,
+   "box": {
+    "lonWidth": 1.4408,
+    "latHeight": 1.319
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/380"
+  },
+  {
+   "name": "Proclus",
+   "lon": 46.8943,
+   "lat": 16.0878,
+   "diameterKm": 26.908113,
+   "box": {
+    "lonWidth": 0.9234,
+    "latHeight": 0.8873
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/4827"
+  },
+  {
+   "name": "Langrenus",
+   "lon": 61.038,
+   "lat": -8.8604,
+   "diameterKm": 131.97713,
+   "box": {
+    "lonWidth": 4.4056,
+    "latHeight": 4.3532
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/3273"
+  },
+  {
+   "name": "Plato",
+   "lon": -9.3825,
+   "lat": 51.6192,
+   "diameterKm": 100.68353,
+   "box": {
+    "lonWidth": 5.3529,
+    "latHeight": 3.3205
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/4757"
+  },
+  {
+   "name": "Grimaldi",
+   "lon": -68.36,
+   "lat": -5.38,
+   "diameterKm": 235.0,
+   "box": {
+    "lonWidth": 5.7441,
+    "latHeight": 5.7213
+   },
+   "link": "http://planetarynames.wr.usgs.gov/Feature/2252"
+  }
+ ]
+}
