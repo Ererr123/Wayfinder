@@ -1,0 +1,22 @@
+# Dependencies & build output
+node_modules/
+dist/
+.vite/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# Agent working artifacts & local logs
+.claude/agy/
+.claude/logs/
+.claude/STOP
+tests/screenshots/
+
+# Secrets & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db
+*.log
