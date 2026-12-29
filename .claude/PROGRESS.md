@@ -77,6 +77,18 @@ Each completed milestone commit is appended by `release` below.
 - Reviewer fixes applied: deferred label creation continues across frames when paused/frozen/reduced-motion, mathematical horizon fallback, `dispose()`, duplicate inspector notice/row removed, and dead `.cardinal` CSS cleaned.
 - Tests: `npm test` 379/379 passed; `npm run build` passed (294 ms); `m7a-constellations.spec.js` passed (zero label overlaps across 24 desktop+mobile views, Orion gaps `[4.00, 8.78] px`, Year 1 & Year 3000 max err `0.00028 px`).
 
+### M6: deep-sky catalog (done)
+- Wired all 151 deep-sky objects (`public/data/deep-sky/objects.json`, `deep-sky.js`, `deep-sky-source.js`) with physically scaled surface-brightness glows, neutral optical tints, Moon chord occultation, compact steady-star cross-fade, chart outlines (default off, hidden in Zen mode), coma slots reserved for 7c, and `glow: 'none'` exclusion for double-drawn objects (M45, M24, LMC, SMC, Coalsack).
+- Fixed `picking.js` so the 24 px radius cap applies only to `kind === 'dso'` (M31 never steals M32 taps, while zoomed Moon/Sun remain pickable across their full disc).
+- UI wired: `formatSize` (`[maj, min]` arcmin), `deepSky` / `deepSkyOutlines` toggles, `frameOnChoice` zoom-in-only framing, live Bortle/Moon visibility updates in the inspector, and all 6 DSO source credit entries in Help.
+- Tests: `npm test` 380/380 passed; `npm run build` passed (344 ms); `m6-deep-sky.spec.js` 7/7 passed (M31 PA error `0.07°`, Bortle 3 `diff +0.0620` -> Bortle 8 `+0.0150` -> daylight `0.00006`, M45 toggle diff `0`, M31/M32 pick distinct, `+2` draw calls default / `+3` with outlines).
+- Visual check: inspected M31+M32+M110 glow, M42 with Trapezium stars, and M13 — clean, restrained, zero cartoon purple blobs.
+
+### Deferred for next session (cleanly left unstaged/untracked)
+- **M7d meteor showers**: standalone `src/js/render/meteors.js` already built and smoke-tested (needs wiring into `sky-renderer.js`/`main.js`/`settings.js`/`ui/layers.js`).
+- **M7c comets & asteroids**: backend (`elements.json`, `two-body.js`, `small-bodies.js`, `small-body-source.js`) ready; `deep-sky.js` already includes coma slots; needs `render/small-bodies.js` tail mesh + wiring.
+- **M8 observing tools**: design (`.claude/designs/m8-observing.md`), pure math/state modules (`eclipse-search`, `ecliptic`, `night`, `separation`, `tonight`, `grid-spec`, `share-link`, `sliced`), UI modules (`share.js`, `tonight.js`), and unit tests already built and passing; needs `render/grid.js` + `grid-labels.js` + wiring.
+
 ### Helium offload
 
 - Cross-model review of the M3a shaders: approved. One minor point (Sun sprite size at extreme zoom) is assigned to M5.

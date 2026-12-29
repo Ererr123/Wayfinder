@@ -5,6 +5,12 @@ import { el } from './dom.js';
 // Only what the app uses today. A milestone that ships a source adds its `use` here.
 const SHOWN = [
   'Stars',
+  'Deep-sky objects',
+  'Globular cluster magnitudes',
+  'Galaxy magnitudes and sizes',
+  'Deep-sky sizes and magnitudes',
+  'Some deep-sky object names',
+  'A deep-sky object name and type',
   'Constellation figures and boundaries',
   'Sun, Moon and planet positions',
   'Moon feature positions',

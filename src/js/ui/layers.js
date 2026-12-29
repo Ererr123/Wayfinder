@@ -8,6 +8,8 @@ export const LAYERS = [
   { key: 'lines', label: 'Constellation lines' },
   { key: 'constellationNames', label: 'Constellation names' },
   { key: 'boundaries', label: 'Constellation boundaries' },
+  { key: 'deepSky', label: 'Deep-sky objects' },
+  { key: 'deepSkyOutlines', label: 'Deep-sky outlines' },
   { key: 'twinkle', label: 'Twinkling' },
   { key: 'milkyWay', label: 'Milky Way' },
   { key: 'bloom', label: 'Bloom' },

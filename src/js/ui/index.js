@@ -65,7 +65,7 @@ function installNightFilter() {
   document.body.append(svg);
 }
 
-// ctx: { store, clock, catalog, objects, view, url, sky, motion, horizontal, ofDate, autoDetect, ephemeris? }
+// ctx: { store, clock, catalog, objects, view, url, sky, motion, horizontal, ofDate, autoDetect, ephemeris?, getMoon?, getLight? }
 // Returns { onTap(x, y) }; true means the tap was consumed and must not pick a star.
 export function initUi(ctx) {
   const {
@@ -105,6 +105,16 @@ export function initUi(ctx) {
     return true;
   }
 
+  const moonAzAlt = [0, 0];
+  function getMoon() {
+    if (ctx.getMoon) return ctx.getMoon();
+    const moon = ephemeris?.byId?.('moon');
+    if (!moon || !(moon.distAu > 0)) return null;
+    horizontal(moon.pos, moonAzAlt);
+    return { altDeg: moonAzAlt[1], phaseAngleDeg: moon.phaseAngleDeg };
+  }
+  const getLight = ctx.getLight ?? (view.lightState ? () => view.lightState() : undefined);
+
   const timeBar = initTimeBar({ root, store, clock, modes, overlays, mobile });
   initInspector({
     root,
@@ -116,6 +126,8 @@ export function initUi(ctx) {
     ofDate,
     modes,
     getFov: () => view.camera.getView(view0).fov,
+    getMoon,
+    getLight,
     onZoomTo: (selection, fov) => {
       const vector = objects.position(selection, [0, 0, 0]);
       if (vector) aim(vector, fov);
@@ -160,7 +172,17 @@ export function initUi(ctx) {
   function choose(selection) {
     store.set({ selection });
     const vector = objects.position(selection, [0, 0, 0]);
-    if (vector) aim(vector);
+    if (!vector) return;
+    const source = objects.get(selection.kind);
+    if (source?.frameOnChoice === true) {
+      const targetFov = source.framingFov?.(selection.id);
+      const currentFov = view.camera.getView(view0).fov;
+      if (Number.isFinite(targetFov) && Number.isFinite(currentFov) && currentFov > targetFov) {
+        aim(vector, targetFov);
+        return;
+      }
+    }
+    aim(vector);
   }
 
   // On a phone the sheet must not cover what was just tapped.

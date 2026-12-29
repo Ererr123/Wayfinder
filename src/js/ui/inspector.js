@@ -9,7 +9,7 @@ const TICK_MS = 250;
 const CONSTELLATION_NAMES = new Map(CONSTELLATIONS.map((c) => [c.abbr, c.name]));
 
 export function initInspector({
-  root, store, clock, objects, sky, horizontal, ofDate, modes, getFov, onZoomTo,
+  root, store, clock, objects, sky, horizontal, ofDate, modes, getFov, onZoomTo, getMoon, getLight,
 }) {
   const title = el('h2', { id: 'star-name' });
   const also = el('p', { id: 'info-also', class: 'muted' });
@@ -143,8 +143,18 @@ export function initInspector({
 
   function refresh() {
     shownAt = performance.now();
-    const { selection, lat, lon, timeMode } = store.get();
-    const env = { utcMs: sky.utcMs, latDeg: lat, lonDeg: lon, sky };
+    const { selection, lat, lon, timeMode, settings } = store.get();
+    const moon = getMoon?.() ?? null;
+    const light = getLight?.() ?? null;
+    const env = {
+      utcMs: sky.utcMs,
+      latDeg: lat,
+      lonDeg: lon,
+      sky,
+      bortle: settings?.bortle,
+      ...(moon ? { moon } : null),
+      ...(light && light.moonNl !== undefined ? { moonNl: light.moonNl } : null),
+    };
     const info = objects.describe(selection, env);
     element.hidden = !info;
     root.toggleAttribute('data-inspector', Boolean(info));
@@ -178,7 +188,7 @@ export function initInspector({
     footer.hidden = events.node.hidden;
   }
 
-  store.subscribe(['selection', 'lat', 'lon', 'time', 'timeMode'], (state, changed) => {
+  store.subscribe(['selection', 'lat', 'lon', 'time', 'timeMode', 'settings'], (state, changed) => {
     if (changed.includes('selection')) element.scrollTop = 0;
     refresh();
     // The sky model catches up on the next frame.

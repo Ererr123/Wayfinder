@@ -89,6 +89,7 @@ export function installTestHook({ store, clock, sky, view, catalog, objects, eph
       };
     },
     light: () => ({ ...view.lightState() }),
+    dso: (id) => view.dso(id),
     radec: (raHours, decDeg) => locate(raDecToVec(raHours, decDeg, [0, 0, 0])),
     sample: (x, y, radius) => view.sample(x, y, radius),
     project,

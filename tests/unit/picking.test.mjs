@@ -95,3 +95,25 @@ test('pick uses mag 6 when omitted and respects per-set extinction false', () =>
   assert.deepEqual(pick({ ...base, sets, limit: 6.5, extinction: true, y: screenY(5) }), { kind: 'marker', id: 'm1' });
   assert.equal(pick({ ...base, sets, limit: 5.0, extinction: false, y: screenY(5) }), null);
 });
+
+test('pick caps per-object hit radius at 24 px so M31 does not steal taps on M32', () => {
+  // At 100 px per unit (height=200, fy=1), M31 sits at centre with a 42 px angular radius (capped to 24 px).
+  // M32 sits 29 px east (inside M31's drawn ellipse, outside the 24 px cap).
+  const dso = {
+    kind: 'dso',
+    ids: ['M31', 'M32'],
+    offset: 0,
+    count: 2,
+    pos: Float32Array.from([0, 0, -1, 0.29, 0, -1]),
+    mag: Float32Array.from([4, 8.1]),
+    radius: Float32Array.from([Math.atan(0.42), Math.atan(0.04)]),
+    priority: 6,
+    extinction: false,
+  };
+  // Tap squarely on M32 (x = 129, y = 100): M31's edge is 29 - 24 = 5 px, so M32 wins.
+  assert.deepEqual(pick({ ...base, fovLimit: 8.5, sets: [dso], x: 129, y: 100 }), { kind: 'dso', id: 'M32' });
+  // Tap squarely on M31's core (x = 100, y = 100): M31 wins.
+  assert.deepEqual(pick({ ...base, fovLimit: 8.5, sets: [dso], x: 100, y: 100 }), { kind: 'dso', id: 'M31' });
+  // Beyond M31's 24 px capped radius + 14 px pointer radius (38 px west), M31 is no longer picked.
+  assert.equal(pick({ ...base, fovLimit: 8.5, sets: [dso], x: 60, y: 100 }), null);
+});

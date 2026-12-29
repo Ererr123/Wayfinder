@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   boundaries: false,
   equator: false,
   twinkle: true,
+  deepSky: true,
+  deepSkyOutlines: false,
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap
   nightVision: false,
   enlargeBodies: false,

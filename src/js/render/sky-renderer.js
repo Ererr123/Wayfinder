@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { buildTwilightCurve, sunTransmittance, twilightZenith } from '../astro/atmosphere.js';
 import { earthShadow, eclipseFactor, equivalentSunAlt, obscuration } from '../astro/eclipse.js';
+import { extinctionMag } from '../astro/extinction.js';
 import { b1875ToJ2000 } from '../astro/b1875.js';
 import { applyMat3, azAltToWorld, worldToAzAlt } from '../astro/frames.js';
 import { milkyWayFactor, moonLoss, moonSkyBrightness, moonZenithLuminance } from '../astro/moonlight.js';
 import { drawnMagLimit, milkyWayGain, nakedEyeLimit, nightLuminance, twilightLimitOffset } from '../astro/night-sky.js';
+import { skyNanolamberts, visibility as dsoVisibility } from '../astro/surface-brightness.js';
 import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
+import { createDeepSky } from './deep-sky.js';
 import { createHorizon } from './horizon.js';
 import { ANCHORS } from './label-layout.js';
 import { createLabelLayer } from './labels.js';
@@ -36,6 +39,11 @@ const LABEL_RATE_LIMIT = 1000;
 const LABEL_INTERVAL_MS = 100;
 const LABEL_FADE_MS = 150;
 const HORIZON_LABEL_MARGIN_DEG = 1;
+
+function smoothstep01(lo, hi, x) {
+  const t = Math.max(0, Math.min(1, (x - lo) / (hi - lo)));
+  return t * t * (3 - 2 * t);
+}
 
 function constellationFovFade(fovDeg) {
   if (fovDeg >= 25) return 1;
@@ -140,6 +148,9 @@ export function createSkyRenderer({
   const figures = createFigures(catalog, figureData);
   const equator = createEquator();
   let boundaries = null;
+  let deepSky = null;
+  let dsoObjById = null;
+  let selectedDsoId = null;
   const sun = createSun();
   const moon = createMoon();
   const planets = createPlanets(maxPointSize);
@@ -156,6 +167,7 @@ export function createSkyRenderer({
   const labelLayer = createLabelLayer(labelRoot);
   labelLayer.addSet(createCardinals());
   const conSource = objects?.get('constellation') ?? null;
+  const dsoSource = objects?.get('dso') ?? null;
   const conLabels = buildConstellationLabels(catalog, figureData, conSource);
 
   // J2000 data (including all Solar System bodies) rides eqjGroup; of-date data rides eqdGroup.
@@ -232,7 +244,42 @@ export function createSkyRenderer({
     pos: new Float32Array(0), mag: new Float32Array(0), radius: new Float32Array(0),
     priority: -6, extinction: true,
   };
+  // Wrap deep-sky pick set to stamp kind: 'dso' without modifying deep-sky-source.js or allocating per tap.
+  const dsoPickWrap = {
+    kind: 'dso', ids: null, offset: 0, count: 0,
+    pos: null, mag: null, radius: null,
+    priority: 6, extinction: true,
+  };
   const activePickSets = [];
+  // Double-buffered env objects: flipping reference only on meaningful light/observer changes
+  // triggers deep-sky-source's reference-keyed cache with zero heap allocations.
+  const dsoEnvMoons = [
+    { altDeg: -90, phaseAngleDeg: 180 },
+    { altDeg: -90, phaseAngleDeg: 180 },
+  ];
+  const dsoEnvs = [
+    { sky: { eqjToWorld, sunAltDeg: -90 }, bortle: 3, moon: null },
+    { sky: { eqjToWorld, sunAltDeg: -90 }, bortle: 3, moon: null },
+  ];
+  let dsoEnvIdx = 0;
+  let dsoEnvKeyBortle = -1;
+  let dsoEnvKeySun = NaN;
+  let dsoEnvKeyMoonLit = false;
+  let dsoEnvKeyMoonAlt = NaN;
+  let dsoEnvKeyMoonPhase = NaN;
+  let dsoSkyNl = skyNanolamberts(nightLuminance(90, DEFAULT_SETTINGS.bortle), 0);
+  let dsoTwilight = 1;
+  let dsoNelm = nakedEyeLimit(DEFAULT_SETTINGS.bortle);
+  let dsoMoonDrop = 0;
+  let dsoSunAlt = -90;
+  let dsoMoonDir = [1, 0, 0];
+  let dsoMoonChord = -1;
+  const dsoPosTmp = [0, 0, 0];
+  const dsoWorldTmp = [0, 0, 0];
+  const dsoAzAltTmp = [0, 0];
+  const dsoProjTmp = { x: 0, y: 0, onScreen: false };
+  const dsoMeasureTmp = { majorPx: 0, minorPx: 0, paScreenDeg: null, meanLuminance: 0, pointWeight: 0 };
+  const dsoVisEnvTmp = { altDeg: 0, extinction: 0, skyNl: dsoSkyNl, nelm: dsoNelm, moonDrop: 0, sunAltDeg: -90 };
 
   let settings = DEFAULT_SETTINGS;
   let passes = 0;
@@ -252,7 +299,10 @@ export function createSkyRenderer({
   const glareColor = [0, 0, 0];
   const halo = { hue: [0, 0, 0], glow: 0, dim: 0 };
   const limitInput = { fovLimit: 6.5, bortle: 3, sunAltDeg: -90, cap: null, atmosphere: true, moonDrop: 0 };
-  const lightInfo = { moonZenith: 0, moonDrop: 0, obscuration: 0, equivalentSunAlt: -90 };
+  const lightInfo = {
+    moonZenith: 0, moonDrop: 0, obscuration: 0, equivalentSunAlt: -90,
+    skyNl: dsoSkyNl, moonNl: 0, nelm: dsoNelm, moonAltDeg: -90, moonPhaseAngleDeg: 180, moonLit: false,
+  };
   const shadowTmp = { axisDistKm: 0, umbraKm: 0, penumbraKm: 0 };
   const noMoonDir = [1, 0, 0];
   const discInfoTmp = { radiusPx: 0, pointWeight: 0, pos: null, angRadius: 0 };
@@ -267,6 +317,7 @@ export function createSkyRenderer({
     post.resize(renderer.domElement.width, renderer.domElement.height, ratio);
     stars.setPixelRatio(ratio);
     planets.setPixelRatio(ratio);
+    deepSky?.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
     figures.setView(width, height, ratio);
     boundaries?.setView(width, height, ratio);
@@ -320,6 +371,10 @@ export function createSkyRenderer({
     labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
     stars.setVisible(settings.stars);
     milkyWay.setVisible(settings.milkyWay);
+    deepSky?.setSettings({
+      glow: settings.deepSky,
+      outlines: settings.deepSkyOutlines && showAnnotations,
+    });
     labelDirty = true;
   }
 
@@ -345,14 +400,20 @@ export function createSkyRenderer({
     if (moonBody && moonBody.distAu > 0) {
       moon.setState(moonBody, ephemeris.sunGeoKm, ephemeris.moonGeoKm, enlargeActive, air, sunAlt, lightInfo.obscuration);
       const chord = 2 * Math.sin(moon.drawnAngRadius * 0.5);
+      dsoMoonDir = moonBody.pos;
+      dsoMoonChord = chord;
       stars.setMoon(moonBody.pos, chord);
       milkyWay.setMoon(moonBody.pos, chord);
       planets.setMoon(moonBody.pos, chord);
+      deepSky?.setMoon(moonBody.pos, chord);
     } else {
       moon.setState(null, ephemeris.sunGeoKm, ephemeris.moonGeoKm, false, air, sunAlt, lightInfo.obscuration);
+      dsoMoonDir = noMoonDir;
+      dsoMoonChord = -1;
       stars.setMoon(noMoonDir, -1);
       milkyWay.setMoon(noMoonDir, -1);
       planets.setMoon(noMoonDir, -1);
+      deepSky?.setMoon(noMoonDir, -1);
     }
 
     planets.update(
@@ -422,10 +483,61 @@ export function createSkyRenderer({
     const drop = moonLit ? moonLoss(nakedEyeLimit(settings.bortle), nightZenith, moonNl) : 0;
     mwMoonFactor = moonLit ? milkyWayFactor(nightZenith, moonNl) : 1;
 
+    // Match milkyWayStrength's twilight fade and surface-brightness.js skyNl convention.
+    const dsoNightZenith = air ? nightZenith : nightLuminance(90, 1);
+    dsoSkyNl = skyNanolamberts(dsoNightZenith, moonNl);
+    dsoTwilight = air ? 1 - smoothstep01(-18, -10, eqSunAlt) : 1;
+    dsoNelm = nakedEyeLimit(air ? settings.bortle : 1);
+    dsoMoonDrop = air ? drop : 0;
+    dsoSunAlt = air ? eqSunAlt : -90;
+    const moonPhase = moonBody && moonBody.distAu > 0 ? moonBody.phaseAngleDeg : 180;
+
     lightInfo.moonZenith = moonZenith;
     lightInfo.moonDrop = drop;
     lightInfo.obscuration = obscured;
     lightInfo.equivalentSunAlt = eqSunAlt;
+    lightInfo.skyNl = dsoSkyNl;
+    lightInfo.moonNl = moonNl;
+    lightInfo.nelm = dsoNelm;
+    lightInfo.moonAltDeg = moonAltDeg;
+    lightInfo.moonPhaseAngleDeg = moonPhase;
+    lightInfo.moonLit = moonLit;
+
+    const dsoBortle = air ? settings.bortle : 1;
+    if (
+      dsoBortle !== dsoEnvKeyBortle
+      || Math.abs(dsoSunAlt - dsoEnvKeySun) > 0.1
+      || moonLit !== dsoEnvKeyMoonLit
+      || (moonLit && (Math.abs(moonAltDeg - dsoEnvKeyMoonAlt) > 0.2 || Math.abs(moonPhase - dsoEnvKeyMoonPhase) > 0.5))
+    ) {
+      dsoEnvKeyBortle = dsoBortle;
+      dsoEnvKeySun = dsoSunAlt;
+      dsoEnvKeyMoonLit = moonLit;
+      dsoEnvKeyMoonAlt = moonAltDeg;
+      dsoEnvKeyMoonPhase = moonPhase;
+      dsoEnvIdx ^= 1;
+      const nextEnv = dsoEnvs[dsoEnvIdx];
+      nextEnv.sky.sunAltDeg = dsoSunAlt;
+      nextEnv.bortle = dsoBortle;
+      if (moonLit) {
+        const mObj = dsoEnvMoons[dsoEnvIdx];
+        mObj.altDeg = moonAltDeg;
+        mObj.phaseAngleDeg = moonPhase;
+        nextEnv.moon = mObj;
+      } else {
+        nextEnv.moon = null;
+      }
+    }
+
+    deepSky?.setSky({
+      skyNl: dsoSkyNl,
+      twilight: dsoTwilight,
+      air,
+      limit,
+      nelm: dsoNelm,
+      moonDrop: dsoMoonDrop,
+      sunAltDeg: dsoSunAlt,
+    });
 
     // Solar-eclipse scaling on dome A (gain) and M (fill): S(hEq) / S(h).
     const sTrue = twilightZenith(sunAlt);
@@ -518,6 +630,7 @@ export function createSkyRenderer({
       limitInput.moonDrop = settings.atmosphere ? lightInfo.moonDrop : 0;
       limit = drawnMagLimit(limitInput);
       stars.setLimits(limit, limitInput.fovLimit);
+      deepSky?.setView(camera.fov, height, limitInput.fovLimit, limit);
       syncBodyVisuals();
     }
     updateLabels(nowMs, dtMs, viewChanged);
@@ -605,6 +718,30 @@ export function createSkyRenderer({
       eqjGroup.add(boundaries.object);
     },
 
+    addDeepSky(objectsList) {
+      if (deepSky || !Array.isArray(objectsList)) return;
+      dsoObjById = new Map(objectsList.map((o) => [o.id, o]));
+      deepSky = createDeepSky(objectsList, { maxPointSize });
+      eqjGroup.add(...deepSky.objects);
+      deepSky.setPixelRatio(pixelRatio);
+      deepSky.setSky({
+        skyNl: dsoSkyNl,
+        twilight: dsoTwilight,
+        air: settings.atmosphere,
+        limit,
+        nelm: dsoNelm,
+        moonDrop: dsoMoonDrop,
+        sunAltDeg: dsoSunAlt,
+      });
+      deepSky.setView(camera.fov, height, limitInput.fovLimit, limit);
+      deepSky.setSettings({
+        glow: settings.deepSky,
+        outlines: settings.deepSkyOutlines && showAnnotations,
+      });
+      deepSky.setMoon(dsoMoonDir, dsoMoonChord);
+      deepSky.setSelected(selectedDsoId);
+    },
+
     setTimeRate(rate) {
       const wasHidden = Math.abs(timeRate) > LABEL_RATE_LIMIT;
       const nowHidden = Math.abs(rate) > LABEL_RATE_LIMIT;
@@ -646,6 +783,8 @@ export function createSkyRenderer({
         figures.highlight(highlightedCon);
         labelDirty = true;
       }
+      selectedDsoId = selection?.kind === 'dso' ? selection.id : null;
+      deepSky?.setSelected(selectedDsoId);
     },
 
     labels() {
@@ -765,6 +904,21 @@ export function createSkyRenderer({
           activePickSets.push(bodyPickClone);
         }
       }
+      if (settings.deepSky && dsoSource?.pickables) {
+        const sets = dsoSource.pickables(dsoEnvs[dsoEnvIdx], settings.deepSkyOutlines && showAnnotations);
+        if (sets.length > 0) {
+          const src = sets[0];
+          dsoPickWrap.ids = src.ids;
+          dsoPickWrap.offset = src.offset;
+          dsoPickWrap.count = src.count;
+          dsoPickWrap.pos = src.pos;
+          dsoPickWrap.mag = src.mag;
+          dsoPickWrap.radius = src.radius;
+          dsoPickWrap.priority = src.priority;
+          dsoPickWrap.extinction = src.extinction;
+          activePickSets.push(dsoPickWrap);
+        }
+      }
       if (activePickSets.length === 0) return null;
 
       return pickObjects({
@@ -789,6 +943,47 @@ export function createSkyRenderer({
 
     lightState() {
       return lightInfo;
+    },
+
+    dso(id) {
+      if (!dsoSource || !dsoSource.has(id)) return null;
+      const pos = dsoSource.position(id, dsoPosTmp);
+      if (!pos) return null;
+      refresh(lastFrameMs ?? 0, 0);
+      camera.updateMatrixWorld();
+      eqjToClip
+        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+        .multiply(eqjGroup.matrix);
+      applyMat3(eqjToWorld, pos, dsoWorldTmp);
+      worldToAzAlt(dsoWorldTmp, dsoAzAltTmp);
+      projectWorld(dsoWorldTmp, dsoProjTmp);
+
+      const m = deepSky?.measure(id, dsoMeasureTmp, eqjToClip.elements, width) ?? null;
+      const obj = dsoObjById?.get(id) ?? null;
+      let vis = null;
+      if (obj) {
+        dsoVisEnvTmp.altDeg = dsoAzAltTmp[1];
+        dsoVisEnvTmp.extinction = settings.atmosphere ? extinctionMag(Math.max(0, dsoAzAltTmp[1])) : 0;
+        dsoVisEnvTmp.skyNl = dsoSkyNl;
+        dsoVisEnvTmp.nelm = dsoNelm;
+        dsoVisEnvTmp.moonDrop = dsoMoonDrop;
+        dsoVisEnvTmp.sunAltDeg = dsoSunAlt;
+        vis = dsoVisibility(obj, dsoVisEnvTmp);
+      }
+
+      return {
+        x: dsoProjTmp.x,
+        y: dsoProjTmp.y,
+        az: dsoAzAltTmp[0],
+        alt: dsoAzAltTmp[1],
+        majorPx: m ? m.majorPx : 0,
+        minorPx: m ? m.minorPx : 0,
+        paScreenDeg: m ? m.paScreenDeg : null,
+        meanLuminance: m ? m.meanLuminance : 0,
+        pointWeight: m ? m.pointWeight : 0,
+        effMag: vis ? vis.effMag : null,
+        visibility: vis ? vis.verdict : null,
+      };
     },
 
     bodyInfo(id, out) {

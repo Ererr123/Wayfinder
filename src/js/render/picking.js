@@ -7,6 +7,7 @@ const MAG_WEIGHT = 1.2; // px per magnitude, so a bright object beats a slightly
 const RAD_TO_DEG = 180 / Math.PI;
 const DEFAULT_MAG = 6;
 const MAX_ANG_RADIUS_RAD = 1.4; // tan() guard
+const MAX_OBJECT_RADIUS_PX = 24; // cap so large galaxies (e.g. M31) don't steal taps meant for companions (M32)
 
 // eqjToWorld is row-major 9, rows East, Up, South. An object is pickable only if it can be seen:
 // drawn above the visibility threshold after extinction, and above the horizon profile (or alt 0).
@@ -43,8 +44,9 @@ export function pick({
       const sy = (1 - (m[1] * px + m[5] * py + m[9] * pz + m[13]) / w) * 0.5 * height;
 
       const angR = radius && Number.isFinite(radius[i]) && radius[i] > 0 ? radius[i] : 0;
+      const maxR = kind === 'dso' ? MAX_OBJECT_RADIUS_PX : maxBodyPx;
       const bodyPx = angR > 0
-        ? Math.min(Math.tan(Math.min(angR, MAX_ANG_RADIUS_RAD)) * 0.5 * height * fy, maxBodyPx)
+        ? Math.min(Math.tan(Math.min(angR, MAX_ANG_RADIUS_RAD)) * 0.5 * height * fy, maxR)
         : 0;
       const d = Math.hypot(sx - x, sy - y);
       const edge = Math.max(0, d - bodyPx);

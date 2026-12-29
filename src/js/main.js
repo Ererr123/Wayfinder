@@ -5,6 +5,7 @@ import { createSkyModel } from './astro/sky-model.js';
 import { loadStarCatalog } from './data/star-catalog.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
+import { createDeepSkySource } from './objects/deep-sky-source.js';
 import { createObjectRegistry } from './objects/registry.js';
 import { createStarSource } from './objects/star-source.js';
 import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
@@ -50,10 +51,30 @@ async function init() {
   ]);
   const catalogReadyMs = performance.now();
   const ephemeris = createEphemeris();
+  let view = null;
+  let dsoPromise = null;
+  function loadDeepSkyData() {
+    dsoPromise ??= fetch(`${import.meta.env.BASE_URL}data/deep-sky/objects.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Deep-sky catalog request failed: ${r.status}`);
+        return r.json();
+      })
+      .then((data) => {
+        view?.addDeepSky(data.objects);
+        return data;
+      })
+      .catch((err) => {
+        dsoPromise = null; // allow retry on failure
+        throw err;
+      });
+    return dsoPromise;
+  }
+  const dsoSource = createDeepSkySource(loadDeepSkyData);
   const objects = createObjectRegistry([
     createBodySource(ephemeris),
     createStarSource(catalog),
     createConstellationSource(catalog, figures),
+    dsoSource,
   ]);
 
   // Shared, live object: consumers read it when they are about to animate.
@@ -63,7 +84,7 @@ async function init() {
 
   const sky = createSkyModel();
   let ui = null;
-  const view = createSkyRenderer({
+  view = createSkyRenderer({
     canvas: document.getElementById('c'),
     catalog,
     positionOf: objects.position,
@@ -164,6 +185,7 @@ async function init() {
     view,
     url,
     sky: sky.state,
+    lightState: () => view.lightState(),
     motion,
     horizontal,
     ofDate,
@@ -214,10 +236,19 @@ async function init() {
 
   let firstFrameMs = 0;
   let markReady;
+  let dsoReady = null;
+  function startDeepSkyLoad() {
+    dsoReady ??= dsoSource.ready().catch((err) => {
+      console.warn(err);
+      dsoReady = null;
+    });
+    return dsoReady;
+  }
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
     installTestHook({ store, clock, sky, view, catalog, objects, ephemeris, ready, epochYears: () => epochYears });
     if (store.get().settings.boundaries) maybeLoadBoundaries();
+    startDeepSkyLoad();
   }
 
   function frame(timestampMs) {
@@ -231,8 +262,16 @@ async function init() {
       if (frames === 1) {
         firstFrameMs = performance.now();
         maybeLoadBoundaries();
-      } else if (boundariesPromise && url.test) {
-        boundariesPromise.finally(() => markReady({ catalogReadyMs, firstFrameMs }));
+        startDeepSkyLoad();
+      } else if (url.test) {
+        const waits = [];
+        if (boundariesPromise) waits.push(boundariesPromise);
+        if (dsoReady) waits.push(dsoReady);
+        if (waits.length) {
+          Promise.allSettled(waits).then(() => markReady({ catalogReadyMs, firstFrameMs }));
+        } else {
+          markReady({ catalogReadyMs, firstFrameMs });
+        }
       } else {
         markReady({ catalogReadyMs, firstFrameMs });
       }

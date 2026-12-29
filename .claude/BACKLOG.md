@@ -39,7 +39,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Galilean moons of Jupiter (Io, Europa, Ganymede, Callisto) & Titan orbital offsets around parent when zoomed/inspected.
   - Optional faint heliocentric/sky-path orbital arcs & zodiac/ecliptic line with degree ticks.
 
-- [ ] **M6 — Deep-Sky Catalog (Messier 110 + Caldwell/NGC Highlights)** (`Helium offload candidate`)
+- [x] **M6 — Deep-Sky Catalog (Messier 110 + Caldwell/NGC Highlights)** (`Helium offload candidate`)
   - Complete Messier catalog (all 110 M-objects) + ~30–50 iconic NGC/Caldwell objects (Double Cluster, Veil Nebula, Carina, Horsehead, Sculptor, Omega Centauri, LMC/SMC, etc.).
   - Real RA/Dec, mag, angular major/minor axes, position angle, object type, distance, constellation, concise factual descriptions.
   - Tasteful procedural GLSL/canvas DSO sprites oriented by PA and angular size (spiral/elliptical galaxies, subtle emission/reflection/planetary nebulae, globular/open clusters) with zoom- and Bortle-aware visibility + subtle indicator reticle mode.

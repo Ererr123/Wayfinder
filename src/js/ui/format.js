@@ -25,6 +25,23 @@ export function formatAngle(degrees) {
   return `${(Math.round(degrees * 10) / 10 || 0).toFixed(1)}°`;
 }
 
+function formatArcmin(arcmin) {
+  if (arcmin >= 60) return `${(arcmin / 60).toFixed(1)}°`;
+  if (arcmin >= 1) return `${arcmin.toFixed(1)}'`;
+  return `${Math.round(arcmin * 60)}"`;
+}
+
+// Angular size from [major, minor] in arcminutes; single value when circular or minor is absent.
+export function formatSize(value) {
+  if (!Array.isArray(value)) return null;
+  const [maj, min] = value;
+  if (maj === null || maj === undefined || !Number.isFinite(maj)) return null;
+  if (min === null || min === undefined || !Number.isFinite(min) || maj === min) {
+    return formatArcmin(maj);
+  }
+  return `${formatArcmin(maj)} × ${formatArcmin(min)}`;
+}
+
 // Parallax rarely supports more than three figures from 100 ly up.
 export function formatDistance(parsecs) {
   const ly = pcToLy(parsecs);
@@ -50,6 +67,7 @@ const FORMATS = {
   magnitude: (v) => v.toFixed(2),
   number: (v) => v.toFixed(2),
   angle: formatAngle,
+  size: formatSize,
   ra: formatRa,
   dec: formatDec,
   percent: (v) => `${Math.round(v)}%`,
@@ -69,5 +87,6 @@ export function formatRow({ type, value, note }, instant, warn = console.warn) {
   }
   if (value === null || value === undefined) return note ?? null;
   const text = format(value);
+  if (text === null || text === undefined) return note ?? null;
   return note ? `${text}, ${note}` : text;
 }
