@@ -11,7 +11,9 @@ import { initPalette } from './palette.js';
 import { createPrefs } from './prefs.js';
 import { createProviders } from './providers.js';
 import { createShortcuts } from './shortcuts.js';
+import { initShare } from './share.js';
 import { initTimeBar } from './time-bar.js';
+import { initTonight } from './tonight.js';
 
 const ZOOM_STEP = 1.25;
 const PAN_DIVISIONS = 12;
@@ -89,10 +91,11 @@ export function initUi(ctx) {
   const shortcuts = createShortcuts({ target: window });
 
   const searchButton = el('button', { type: 'button', id: 'open-search', onclick: () => overlays.open('palette') }, 'Search');
+  const tonightButton = el('button', { type: 'button', id: 'open-tonight', onclick: () => overlays.toggle('tonight') }, 'Tonight');
   const locationButton = el('button', { type: 'button', id: 'open-location', onclick: () => overlays.toggle('location') });
   const layersButton = el('button', { type: 'button', id: 'open-layers', onclick: () => overlays.toggle('layers') }, 'Layers');
   root.append(el('header', { id: 'topbar' },
-    searchButton, el('div', {}, locationButton, layersButton)));
+    searchButton, el('div', {}, tonightButton, locationButton, layersButton)));
 
   const view0 = {};
   const azAlt = [0, 0];
@@ -134,6 +137,19 @@ export function initUi(ctx) {
     },
   });
   initLayers({ root, opener: layersButton, store, overlays });
+  initTonight({
+    root,
+    opener: tonightButton,
+    store,
+    clock,
+    objects,
+    overlays,
+    modes,
+    mobile,
+    aim: (vector) => aim(vector),
+    sync: ctx.sync ?? (() => {}),
+  });
+  initShare({ root, opener: null, store, clock, objects, view, overlays });
   initLocation({
     root, opener: locationButton, store, overlays, prefs, autoDetect: autoDetect && !hasPlace,
   });
@@ -227,6 +243,8 @@ export function initUi(ctx) {
       { id: 'now', label: 'Go to now', run: timeBar.goNow },
       { id: 'play', label: store.get().time.rate === 0 ? 'Play time' : 'Pause time', run: timeBar.togglePlay },
       { id: 'location', label: 'Set location', run: () => overlays.open('location') },
+      { id: 'tonight', label: "What's up tonight", run: () => overlays.open('tonight') },
+      { id: 'share', label: 'Share this view', run: () => overlays.open('share') },
       { id: 'layers', label: 'Open layers', run: () => overlays.open('layers') },
       { id: 'zen', label: 'Hide interface', run: () => setZen(true) },
       { id: 'help', label: 'Show keyboard shortcuts', run: () => overlays.open('help') },
@@ -262,6 +280,7 @@ export function initUi(ctx) {
   add(['-'], 'Zoom out', () => view.camera.zoomBy(ZOOM_STEP), step);
   add([' '], 'Play or pause', timeBar.togglePlay);
   add(['n'], 'Now', timeBar.goNow);
+  add(['t'], 'Tonight', () => overlays.toggle('tonight'));
   add(['l'], 'Layers', () => overlays.toggle('layers'));
   add(['r'], 'Night vision', () => toggleSetting('nightVision'), { when: () => !overlays.isModal() });
   add(['h'], 'Hide or show the interface', () => setZen(!zen()), { when: () => !overlays.isModal() });

@@ -88,6 +88,11 @@ Each completed milestone commit is appended by `release` below.
 - Wired all 9 IMO annual meteor showers (`shower-source.js`, `meteors.js`, `render/meteors.js`) with live Bortle/Moon/twilight hourly rate caching, `meteors` toggle, help credit, `test-hook.js` `meteors()`, and `m7d-meteors.spec.js` (Perseids peak `61.5/hr`, winter quiet `0/hr`, simulated notice shown in inspector).
 - Zero streaks drawn when paused, `|rate| > 1`, twilight/daylight, reduced motion, or `?test=1`.
 
+### M8b/c/d/e: Tonight panel & Share links (done)
+- Mounted `ui/tonight.js` (Night/twilight, Moon, planets, deep sky, active meteor showers, next eclipses, sliced 8 ms generator, `t` shortcut + topbar button + command) and `ui/share.js` (rounded site, full contents transparency, copyable URL).
+- Styled neutrally in `src/css/style.css` (zero glow/blur/box-shadow, responsive phone bottom sheet).
+- Tests: `npm test` 380/380, `npm run build` 342 ms, `m8-tonight-share.spec.js` passing (0 console errors).
+
 ### Deferred for next session (cleanly left unstaged/untracked)
 - **M7d meteor showers**: standalone `src/js/render/meteors.js` already built and smoke-tested (needs wiring into `sky-renderer.js`/`main.js`/`settings.js`/`ui/layers.js`).
 - **M7c comets & asteroids**: backend (`elements.json`, `two-body.js`, `small-bodies.js`, `small-body-source.js`) ready; `deep-sky.js` already includes coma slots; needs `render/small-bodies.js` tail mesh + wiring.

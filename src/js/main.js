@@ -190,6 +190,7 @@ async function init() {
     url,
     sky: sky.state,
     lightState: () => view.lightState(),
+    sync: tick,
     motion,
     horizontal,
     ofDate,

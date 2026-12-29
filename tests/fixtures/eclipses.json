@@ -1,0 +1,27 @@
+{
+  "source": "NASA GSFC eclipse site, predictions by Fred Espenak",
+  "retrieved": "2026-12-29",
+  "note": "Times are Universal Time. Solar peaks are the path table row of the site; catalog times are TD less the catalog's Delta T. Durations are NASA's, whose shadow enlargement differs slightly from the library's.",
+  "solar": [
+    { "what": "total, on the central line", "url": "https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html",
+      "from": "2027-07-01", "latDeg": 25.638, "lonDeg": 32.980, "kind": "total", "peak": "2027-08-02T10:06:00Z" },
+    { "what": "same eclipse, past the northern limit", "url": "https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Aug02Tpath.html",
+      "from": "2027-07-01", "latDeg": 26.96, "lonDeg": 34.04, "kind": "partial", "peak": "2027-08-02T10:06:00Z" },
+    { "what": "total, on the central line", "url": "https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2028Jul22Tpath.html",
+      "from": "2028-07-01", "latDeg": -11.372, "lonDeg": 115.505, "kind": "total", "peak": "2028-07-22T02:20:00Z" },
+    { "what": "annular, on the central line", "url": "https://eclipse.gsfc.nasa.gov/SEpath/SEpath2001/SE2027Feb06Apath.html",
+      "from": "2027-01-01", "latDeg": -39.250, "lonDeg": -60.673, "kind": "annular", "peak": "2027-02-06T15:20:00Z" },
+    { "what": "partial only, at the point of greatest eclipse", "url": "https://eclipse.gsfc.nasa.gov/SEcat5/SE2001-2100.html",
+      "from": "2029-01-01", "latDeg": 64, "lonDeg": -114, "kind": "partial", "peak": "2029-01-14T17:12:31Z", "magnitude": 0.8714 }
+  ],
+  "lunar": [
+    { "what": "total, Moon high", "url": "https://eclipse.gsfc.nasa.gov/LEcat5/LE2001-2100.html",
+      "from": "2028-12-01", "latDeg": 23, "lonDeg": 108, "kind": "total", "peak": "2028-12-31T16:51:58Z", "durationMin": 208.8, "visible": true },
+    { "what": "total, below the horizon", "url": "https://eclipse.gsfc.nasa.gov/LEcat5/LE2001-2100.html",
+      "from": "2028-12-01", "latDeg": -23, "lonDeg": -72, "kind": "total", "peak": "2028-12-31T16:51:58Z", "durationMin": 208.8, "visible": false },
+    { "what": "partial", "url": "https://eclipse.gsfc.nasa.gov/LEcat5/LE2001-2100.html",
+      "from": "2028-06-01", "latDeg": -23, "lonDeg": 86, "kind": "partial", "peak": "2028-07-06T18:19:40Z", "durationMin": 141.5, "visible": true },
+    { "what": "penumbral", "url": "https://eclipse.gsfc.nasa.gov/LEcat5/LE2001-2100.html",
+      "from": "2027-02-01", "latDeg": 10, "lonDeg": 15, "kind": "penumbral", "peak": "2027-02-20T23:12:50Z", "durationMin": 241.0, "visible": true }
+  ]
+}
