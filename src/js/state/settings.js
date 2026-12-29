@@ -1,4 +1,5 @@
 // Sky display settings. Pure; store.settings is replaced on change, never mutated.
+import { EYEPIECE_IDS } from '../ui/eyepiece.js';
 
 export const DEFAULT_SETTINGS = Object.freeze({
   bortle: 3,
@@ -24,12 +25,14 @@ export const DEFAULT_SETTINGS = Object.freeze({
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap
   nightVision: false,
   enlargeBodies: false,
+  eyepiece: 'off',
 });
 
 const isBoolean = (v) => typeof v === 'boolean';
 const VALID = {
   bortle: (v) => Number.isInteger(v) && v >= 1 && v <= 9,
   magnitudeLimit: (v) => v === null || (Number.isFinite(v) && v >= 1 && v <= 8.5),
+  eyepiece: (v) => typeof v === 'string' && EYEPIECE_IDS.has(v),
 };
 
 export function sanitizeSettings(partial) {

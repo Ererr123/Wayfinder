@@ -26,7 +26,9 @@ import { createMoon } from './moon.js';
 import { pick as pickObjects } from './picking.js';
 import { createPlanets } from './planets.js';
 import { createFullscreen, createPost } from './post.js';
+import { createRuler } from './ruler.js';
 import { createSelectionMarker } from './selection-marker.js';
+import { formatSeparation } from '../astro/separation.js';
 import { createSkyDome } from './sky-dome.js';
 import { createSkyView } from './sky-view.js';
 import { createSmallBodiesRenderer } from './small-bodies.js';
@@ -223,6 +225,10 @@ export function createSkyRenderer({
     return positionOf(selection, out);
   }
   const marker = createSelectionMarker(markerPositionOf);
+  const ruler = createRuler();
+  let rulerText = '';
+  let rulerVer = 0;
+  let rulerActiveInfo = null;
   const labelLayer = createLabelLayer(labelRoot);
   labelLayer.addSet(createCardinals());
   const conSource = objects?.get('constellation') ?? null;
@@ -236,7 +242,7 @@ export function createSkyRenderer({
   const eqdGroup = new THREE.Object3D();
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
-  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, sun.object, moon.object, planets.points, planets.discs, marker.object);
+  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, sun.object, moon.object, planets.points, planets.discs, ruler.object, marker.object);
   scene.add(dome.object, eqjGroup, eqdGroup, grid.object, meteors.object, horizon.object);
 
   let width = 1;
@@ -256,9 +262,9 @@ export function createSkyRenderer({
     canvas,
     camera,
     motion,
-    onTap(x, y, type) {
+    onTap(x, y, type, shiftKey) {
       pointerType = type;
-      onTap?.(x, y);
+      onTap?.(x, y, Boolean(shiftKey));
     },
   });
 
@@ -387,6 +393,7 @@ export function createSkyRenderer({
     smallBodyView?.setPixelRatio(ratio);
     meteors.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
+    ruler.setPixelRatio(ratio);
     figures.setView(width, height, ratio);
     boundaries?.setView(width, height, ratio);
     camera.aspect = width / height;
@@ -435,6 +442,18 @@ export function createSkyRenderer({
   let objSelTitle = '';
   let objSelVer = 0;
   if (objects) {
+    labelLayer.addSet({
+      kind: 'ruler',
+      frame: 'eqj',
+      anchors: ANCHORS.CENTRE,
+      className: 'sky-label label-ruler',
+      count: 1,
+      text: () => rulerText,
+      version: () => rulerVer,
+      priority: 95,
+      position: (i, out) => ruler.midpoint(out),
+      weight: () => (showAnnotations && rulerActiveInfo ? 1 : 0),
+    });
     labelLayer.addSet({
       kind: 'selected',
       frame: 'eqj',
@@ -490,6 +509,7 @@ export function createSkyRenderer({
     grid.setVisible(showAnnotations);
     if (boundaries) boundaries.object.material.visible = settings.boundaries && showAnnotations;
     marker.object.material.visible = showAnnotations;
+    ruler.setVisible(showAnnotations);
     labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
     stars.setVisible(settings.stars);
     milkyWay.setVisible(settings.milkyWay);
@@ -975,6 +995,40 @@ export function createSkyRenderer({
       selectedDsoId = selection?.kind === 'dso' ? selection.id : null;
       deepSky?.setSelected(selectedDsoId);
     },
+
+    setRuler(aEqj, bEqj) {
+      const info = ruler.setEndpoints(aEqj, bEqj);
+      if (!info) {
+        if (rulerActiveInfo) {
+          rulerActiveInfo = null;
+          rulerText = '';
+          rulerVer++;
+          labelDirty = true;
+        }
+        return null;
+      }
+      rulerActiveInfo = info;
+      const sep = formatSeparation(info.sepDeg);
+      const next = info.paDeg !== null ? `${sep} · PA ${Math.round(info.paDeg)}°` : sep;
+      if (next !== rulerText) {
+        rulerText = next;
+        rulerVer++;
+        labelDirty = true;
+      }
+      return info;
+    },
+
+    clearRuler() {
+      ruler.clear();
+      if (rulerActiveInfo) {
+        rulerActiveInfo = null;
+        rulerText = '';
+        rulerVer++;
+        labelDirty = true;
+      }
+    },
+
+    rulerInfo: () => rulerActiveInfo,
 
     labels() {
       return labelLayer.boxes();

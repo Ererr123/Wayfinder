@@ -353,7 +353,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     tapAt = e.timeStamp;
     tapX = x;
     tapY = y;
-    onTap?.(x, y, e.pointerType);
+    onTap?.(x, y, e.pointerType, e.shiftKey);
   });
   canvas.addEventListener('pointercancel', release);
   canvas.addEventListener('lostpointercapture', release);

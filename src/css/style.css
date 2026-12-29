@@ -67,6 +67,147 @@ html, body {
   color: var(--ink);
   opacity: 0.85;
 }
+.label-ruler {
+  font-size: 11px;
+  color: var(--ink);
+  background: rgba(11, 13, 18, 0.84);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.select-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.select-row select {
+  max-width: 170px;
+  min-height: var(--target);
+  padding: 0 6px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 12px;
+}
+#info-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+#info-actions button {
+  margin-top: 0;
+  padding: 0 10px;
+  min-height: 28px;
+  font-size: 12px;
+}
+.ruler-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink);
+}
+.ruler-readout button {
+  min-height: 26px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+#eyepiece-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  color: var(--ink);
+  opacity: 0.72;
+  z-index: 0;
+}
+#eyepiece-overlay .eyepiece-label {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#pins-dialog .pin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+  max-height: 40vh;
+  overflow-y: auto;
+}
+#pins-dialog .pin-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+#pins-dialog .pin-item-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+#pins-dialog .pin-item-actions button {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+#pins-dialog .pin-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+#pins-dialog .pin-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+#pins-dialog textarea {
+  width: 100%;
+  min-height: 64px;
+  padding: 6px 8px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font: inherit;
+  resize: vertical;
+}
+#pins-dialog .pin-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  align-items: center;
+}
+#pins-dialog .pin-toolbar button,
+#pins-dialog .file-label {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
 .layer-heading {
   font-size: 11px;
   font-weight: 500;

@@ -1,13 +1,18 @@
 // Single boundary between the composition root and the interface.
+import { formatCoordLabel, parseCoordinates } from '../astro/coords.js';
+import { vecToRaDec } from '../astro/frames.js';
+import { formatSeparation } from '../astro/separation.js';
 import { createTimeModes } from '../astro/time-modes.js';
 import { DEFAULT_SETTINGS, updateSettings } from '../state/settings.js';
 import { el, setText } from './dom.js';
+import { createEyepieceOverlay } from './eyepiece.js';
 import { initHelp } from './help.js';
 import { initInspector } from './inspector.js';
 import { initLayers } from './layers.js';
 import { initLocation } from './location.js';
 import { createOverlays } from './overlays.js';
 import { initPalette } from './palette.js';
+import { initPins } from './pins.js';
 import { createPrefs } from './prefs.js';
 import { createProviders } from './providers.js';
 import { createShortcuts } from './shortcuts.js';
@@ -71,7 +76,7 @@ function installNightFilter() {
 // Returns { onTap(x, y) }; true means the tap was consumed and must not pick a star.
 export function initUi(ctx) {
   const {
-    store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris,
+    store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris, pinSource,
   } = ctx;
   const root = document.getElementById('ui');
   const page = document.documentElement;
@@ -119,7 +124,139 @@ export function initUi(ctx) {
   const getLight = ctx.getLight ?? (view.lightState ? () => view.lightState() : undefined);
 
   const timeBar = initTimeBar({ root, store, clock, modes, overlays, mobile });
-  initInspector({
+  const eyepieceOverlay = createEyepieceOverlay(root);
+  function syncEyepiece() {
+    const cam = view.camera.getView(view0);
+    eyepieceOverlay.update(store.get().settings?.eyepiece ?? 'off', cam.fov, window.innerWidth || 1, window.innerHeight || 1);
+  }
+  store.subscribe(['settings'], syncEyepiece);
+  window.addEventListener('resize', syncEyepiece);
+
+  // ── Angular separation ruler ──────────────────────────────────────────────
+  let rulerAnchor = null;
+  let rulerTarget = null;
+  const rulerVecA = [0, 0, 0];
+  const rulerVecB = [0, 0, 0];
+  let inspectorApi = null;
+
+  function selectionName(sel) {
+    if (!sel) return '';
+    return objects.get(sel.kind)?.title?.(sel.id)?.name ?? '';
+  }
+
+  function updateRuler() {
+    if (!rulerAnchor || !rulerTarget) {
+      view.clearRuler?.();
+      return;
+    }
+    const pa = objects.position(rulerAnchor, rulerVecA);
+    const pb = objects.position(rulerTarget, rulerVecB);
+    if (!pa || !pb) {
+      view.clearRuler?.();
+      return;
+    }
+    view.setRuler?.(pa, pb);
+  }
+
+  function clearRuler() {
+    rulerAnchor = null;
+    rulerTarget = null;
+    view.clearRuler?.();
+    inspectorApi?.refresh();
+  }
+
+  function measureFrom(sel) {
+    if (rulerAnchor && !rulerTarget && rulerAnchor.kind === sel.kind && rulerAnchor.id === sel.id) {
+      clearRuler();
+      return;
+    }
+    if (rulerAnchor && !rulerTarget) {
+      rulerTarget = sel;
+      updateRuler();
+      inspectorApi?.refresh();
+      return;
+    }
+    rulerAnchor = sel;
+    rulerTarget = null;
+    view.clearRuler?.();
+    inspectorApi?.refresh();
+  }
+
+  function measureWith(sel) {
+    if (!sel) return false;
+    const base = rulerAnchor ?? store.get().selection;
+    if (!base) return false;
+    if (base.kind === sel.kind && base.id === sel.id) return false;
+    rulerAnchor = base;
+    rulerTarget = sel;
+    updateRuler();
+    inspectorApi?.refresh();
+    return true;
+  }
+
+  function getRulerStatus() {
+    if (!rulerAnchor) return null;
+    const aName = selectionName(rulerAnchor);
+    if (!rulerTarget) {
+      return {
+        text: `Anchor: ${aName} — Shift-click another object`,
+        buttonLabel: 'Cancel measure',
+      };
+    }
+    const info = view.rulerInfo?.();
+    const bName = selectionName(rulerTarget);
+    if (!info) {
+      return {
+        text: `Measuring: ${aName} ↔ ${bName}`,
+        buttonLabel: 'Measure from here',
+      };
+    }
+    const sep = formatSeparation(info.sepDeg);
+    const pa = info.paDeg !== null ? ` · PA ${Math.round(info.paDeg)}°` : '';
+    return {
+      text: `${aName} ↔ ${bName}: ${sep}${pa}`,
+      buttonLabel: 'Measure from here',
+    };
+  }
+
+  const pins = pinSource
+    ? initPins({
+      root,
+      store,
+      overlays,
+      pinSource,
+      choose: (sel) => choose(sel),
+      parseCoords: parseCoordinates,
+      formatCoords: formatCoordLabel,
+    })
+    : null;
+
+  pinSource?.onChange?.(() => {
+    const missingAnchor = rulerAnchor?.kind === 'pin' && !pinSource.has(rulerAnchor.id);
+    const missingTarget = rulerTarget?.kind === 'pin' && !pinSource.has(rulerTarget.id);
+    if (missingAnchor || missingTarget) clearRuler();
+  });
+
+  const pinRadec = [0, 0];
+  function handlePinSelection(selection) {
+    if (!pins || !selection) return;
+    if (selection.kind === 'pin') {
+      pins.openEdit(selection.id);
+      return;
+    }
+    const pos = objects.position(selection, [0, 0, 0]);
+    if (!pos) return;
+    vecToRaDec(pos, pinRadec);
+    pins.openNew({
+      name: selectionName(selection),
+      raHours: pinRadec[0],
+      decDeg: pinRadec[1],
+      refKind: selection.kind,
+      refId: selection.id,
+    });
+  }
+
+  inspectorApi = initInspector({
     root,
     store,
     clock,
@@ -135,6 +272,10 @@ export function initUi(ctx) {
       const vector = objects.position(selection, [0, 0, 0]);
       if (vector) aim(vector, fov);
     },
+    onPin: pins ? handlePinSelection : undefined,
+    onMeasure: measureFrom,
+    getRulerStatus,
+    onClearRuler: clearRuler,
   });
   initLayers({ root, opener: layersButton, store, overlays });
   initTonight({
@@ -251,6 +392,7 @@ export function initUi(ctx) {
       { id: 'location', label: 'Set location', run: () => overlays.open('location') },
       { id: 'tonight', label: "What's up tonight", run: () => overlays.open('tonight') },
       { id: 'share', label: 'Share this view', run: () => overlays.open('share') },
+      ...(pins ? [{ id: 'pins', label: 'Saved pins and custom star names', run: () => pins.openList() }] : []),
       { id: 'layers', label: 'Open layers', run: () => overlays.open('layers') },
       { id: 'zen', label: 'Hide interface', run: () => setZen(true) },
       { id: 'help', label: 'Show keyboard shortcuts', run: () => overlays.open('help') },
@@ -261,7 +403,16 @@ export function initUi(ctx) {
 
   initPalette({
     root, opener: searchButton, overlays,
-    providers: createProviders({ objects, catalog, choose, aim, commands }),
+    providers: createProviders({
+      objects,
+      catalog,
+      choose,
+      aim,
+      commands,
+      parseCoords: parseCoordinates,
+      formatCoords: formatCoordLabel,
+      openPinNew: pins ? (prefill) => pins.openNew(prefill) : undefined,
+    }),
   });
   const help = initHelp({ root, overlays, shortcuts });
 
@@ -299,6 +450,7 @@ export function initUi(ctx) {
     run() {
       if (overlays.close()) return;
       if (zen()) setZen(false);
+      else if (rulerAnchor) clearRuler();
       else if (store.get().selection) store.set({ selection: null });
     },
   });
@@ -320,5 +472,11 @@ export function initUi(ctx) {
       if (zen()) { setZen(false); return true; }
       return consumed;
     },
+    measureWith,
+    syncFrame() {
+      syncEyepiece();
+      if (rulerAnchor && rulerTarget) updateRuler();
+    },
+    hasRulerAnchor: () => Boolean(rulerAnchor && !rulerTarget),
   };
 }

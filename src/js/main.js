@@ -7,6 +7,7 @@ import { loadStarCatalog } from './data/star-catalog.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
 import { createDeepSkySource } from './objects/deep-sky-source.js';
+import { createPinSource } from './objects/pin-source.js';
 import { createObjectRegistry } from './objects/registry.js';
 import { createShowerSource } from './objects/shower-source.js';
 import { createSmallBodySource } from './objects/small-body-source.js';
@@ -79,13 +80,20 @@ async function init() {
   }
   const dsoSource = createDeepSkySource(loadDeepSkyData);
   const showerSource = createShowerSource();
-  const objects = createObjectRegistry([
+  let objects = null;
+  const pinSource = createPinSource({
+    getStorage: () => window.localStorage,
+    resolvePosition: (refKind, refId, out) => objects?.get(refKind)?.position?.(refId, out) ?? null,
+    resolveRefLabel: (refKind, refId) => objects?.get(refKind)?.title?.(refId)?.name ?? null,
+  });
+  objects = createObjectRegistry([
     createBodySource(ephemeris),
     createStarSource(catalog),
     createConstellationSource(catalog, figures),
     dsoSource,
     createSmallBodySource(smallBodies, smallBodyJson),
     showerSource,
+    pinSource,
   ]);
 
   // Shared, live object: consumers read it when they are about to animate.
@@ -104,10 +112,12 @@ async function init() {
     figures,
     labelRoot: document.getElementById('sky-labels'),
     motion,
-    onTap(x, y) {
+    onTap(x, y, shiftKey) {
       if (ui?.onTap(x, y)) return;
       const selection = view.pick(x, y);
-      if (selection) store.set({ selection });
+      if (!selection) return;
+      if ((shiftKey || ui?.hasRulerAnchor?.()) && ui?.measureWith?.(selection)) return;
+      store.set({ selection });
     },
   });
   view.camera.setView({ az: url.az, alt: url.alt, fov: url.fov });
@@ -205,6 +215,7 @@ async function init() {
     catalog,
     objects,
     ephemeris,
+    pinSource,
     view,
     url,
     sky: sky.state,
@@ -280,6 +291,7 @@ async function init() {
     tick();
     updateDeepTier();
     updateFollow();
+    ui?.syncFrame?.();
     view.render(timestampMs);
     if (frames < 2) {
       frames++;

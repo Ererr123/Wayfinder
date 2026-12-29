@@ -1,6 +1,7 @@
 // Sky layers popover. Writes store.settings; the renderer follows the store.
 import { DEFAULT_SETTINGS, updateSettings } from '../state/settings.js';
 import { el, setText } from './dom.js';
+import { EYEPIECES } from './eyepiece.js';
 
 export const LAYERS = [
   { key: 'atmosphere', label: 'Atmosphere' },
@@ -54,6 +55,10 @@ export function initLayers({ root, opener, store, overlays }) {
     type: 'checkbox', id: 'layer-limit-auto',
     onchange: (e) => set({ magnitudeLimit: e.target.checked ? null : Number(limit.value) }),
   });
+  const eyepieceSelect = el('select', {
+    id: 'layer-eyepiece',
+    onchange: (e) => set({ eyepiece: e.target.value }),
+  }, EYEPIECES.map((ep) => el('option', { value: ep.id }, ep.label)));
 
   const element = el('div', {
     id: 'layers', class: 'surface popover', role: 'dialog', 'aria-label': 'Layers',
@@ -61,6 +66,9 @@ export function initLayers({ root, opener, store, overlays }) {
   LAYERS.map(({ key, label }) => check(key, label)),
   el('h3', { class: 'layer-heading' }, 'Lines and grids'),
   GRID_LAYERS.map(({ key, label }) => check(key, label)),
+  el('div', { class: 'select-row' },
+    el('label', { for: 'layer-eyepiece' }, 'Eyepiece / FOV frame'),
+    eyepieceSelect),
   el('div', { class: 'slider' },
     el('label', { for: 'layer-bortle' }, 'Light pollution (Bortle)'), bortleText, bortle),
   el('div', { class: 'slider' },
@@ -72,6 +80,7 @@ export function initLayers({ root, opener, store, overlays }) {
   function sync() {
     const s = settings();
     for (const [key, box] of boxes) box.checked = s[key];
+    eyepieceSelect.value = s.eyepiece ?? 'off';
     bortle.value = s.bortle;
     setText(bortleText, `Class ${s.bortle}, simulated`);
     bortle.setAttribute('aria-valuetext', `Class ${s.bortle}, simulated`);

@@ -10,6 +10,7 @@ export const LAYERS = Object.freeze({
   DEEP_SKY: 50,
   BODIES: 60,
   HORIZON: 100,
+  RULER: 108,
   MARKER: 110,
 });
 

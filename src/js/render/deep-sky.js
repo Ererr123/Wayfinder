@@ -187,6 +187,8 @@ const glowVertexShader = /* glsl */ `
   varying float vMeanNl;
   varying float vProfile;
   varying float vWeight;
+  varying float vDetail;
+  varying float vSeed;
 
   void main() {
     if (uTwilight <= 0.0) {
@@ -202,6 +204,7 @@ const glowVertexShader = /* glsl */ `
     float tanA = tan(aAxes.x);
     float tanB = tan(aAxes.y);
     float rGeoPx = sqrt(tanA * tanB) * uPxPerRad;
+    float majorPx = 2.0 * tanA * uPxPerRad;
     // Comas stay visible regardless of pixel radius; catalog objects cross-fade to points.
     float weight = aProfile > ${f(COMA_PROFILE_ID - 0.5)} ? 1.0 : smoothstep(1.5, 4.0, rGeoPx);
     if (weight <= 0.0) {
@@ -222,6 +225,9 @@ const glowVertexShader = /* glsl */ `
     vec2 local = position.xy * ${f(QUAD_MARGIN)};
     vec3 eqj = aPos + local.x * uAxis * tanA + local.y * vAxis * tanB;
 
+    vec3 spHash = fract(aPos * 0.1031);
+    spHash += dot(spHash, spHash.yzx + 33.33);
+
     vLocal = local;
     vEqj = eqj;
     vWorld = mat3(modelMatrix) * eqj;
@@ -229,6 +235,8 @@ const glowVertexShader = /* glsl */ `
     vMeanNl = meanNl;
     vProfile = aProfile;
     vWeight = weight;
+    vDetail = aProfile < ${f(COMA_PROFILE_ID - 0.5)} ? smoothstep(14.0, 75.0, majorPx) : 0.0;
+    vSeed = fract((spHash.x + spHash.y) * spHash.z);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(eqj, 1.0);
   }
 `;
@@ -249,11 +257,65 @@ const glowFragmentShader = /* glsl */ `
   varying float vMeanNl;
   varying float vProfile;
   varying float vWeight;
+  varying float vDetail;
+  varying float vSeed;
 
   ${EXTINCTION_GLSL}
   ${PROFILE_GLSL}
 
+  // Pure object-local deterministic noise & fBM (zero screen-space grain, zero textures).
+  float dsoHash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float dsoNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 fl = fract(p);
+    vec2 u = fl * fl * (3.0 - 2.0 * fl);
+    float a = dsoHash21(i);
+    float b = dsoHash21(i + vec2(1.0, 0.0));
+    float c = dsoHash21(i + vec2(0.0, 1.0));
+    float d = dsoHash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float dsoFbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+      v += a * dsoNoise(p);
+      p = rot * p * 2.03 + vec2(17.1, 9.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  // Subtle deterministic star-pinpoint layer in local object coordinates for globular clusters.
+  float dsoStarLayer(vec2 q, float freq, float qPx, float rho, float seedOff) {
+    vec2 g = q * freq + vec2(seedOff, seedOff * 1.37);
+    vec2 cell = floor(g);
+    vec2 fc = fract(g);
+    float h = dsoHash21(cell + seedOff * 0.71);
+    // Higher star probability near core, sparse pinpoints in outer halo.
+    float density = mix(0.92, 0.18, smoothstep(0.10, 0.90, rho));
+    if (h > density) return 0.0;
+    vec2 center = vec2(
+      0.24 + 0.52 * dsoHash21(cell + vec2(13.7, 5.1) + seedOff),
+      0.24 + 0.52 * dsoHash21(cell + vec2(3.3, 19.9) + seedOff)
+    );
+    float d = length(fc - center);
+    float rCore = 0.08 + 0.08 * fract(h * 17.3);
+    float soft = clamp(qPx * freq * 0.9, 0.07, 0.36);
+    float amp = 0.42 + 0.58 * fract(h * 31.7);
+    return amp * (1.0 - smoothstep(rCore, rCore + soft, d));
+  }
+
   void main() {
+    // Keep fwidth outside all branches and discards.
+    float qPx = max(length(fwidth(vLocal)), 0.0015);
     float rho = length(vLocal);
     if (rho >= 1.0) discard;
     // Chord comparison avoids float32 dot-product collapse at quarter-degree radii.
@@ -261,6 +323,77 @@ const glowFragmentShader = /* glsl */ `
 
     float prof = dsoProfile(vProfile, rho);
     if (prof <= 0.0) discard;
+
+    vec3 tint = vColor;
+    if (vDetail > 0.001) {
+      vec2 q = vLocal;
+      float ang = rho > 1e-6 ? atan(q.y, q.x) : 0.0;
+      float morph = 1.0;
+      vec3 morphTint = vec3(1.0);
+
+      if (vProfile < 0.5) {
+        // Spiral (0): two tilted logarithmic spiral arms + dust lanes + warm core / cool arms.
+        float spin = fract(vSeed * 7.13) > 0.5 ? 1.0 : -1.0;
+        float logR = log(max(rho, 0.045));
+        float wind = 3.1 + 0.6 * fract(vSeed * 3.7);
+        float armWarp = (dsoFbm(q * 3.6 + vSeed * 11.3) - 0.5) * 0.55;
+        float spiralPhase = 2.0 * ang - spin * wind * logR + armWarp;
+        float arm = cos(spiralPhase);
+        float clump = (dsoFbm(q * 7.8 + vSeed * 23.1) - 0.5) * 0.30;
+        // Inter-arm dust lane offset slightly inside the luminous arm crest, zero-mean adjusted.
+        float dustPhase = spiralPhase + spin * 0.65;
+        float dustBase = max(0.0, -cos(dustPhase));
+        float dustLane = dustBase > 1e-5 ? pow(dustBase, 2.5) : 0.0;
+        float dustTex = 0.65 + 0.35 * dsoFbm(q * 11.0 + vSeed * 5.9);
+        float armMask = smoothstep(0.08, 0.30, rho) * (1.0 - 0.30 * smoothstep(0.75, 1.0, rho));
+        float bulge = 0.20 * exp(-(rho * rho) / 0.025);
+        morph = 1.0 + bulge + armMask * (0.28 * arm + 0.22 * clump - 0.26 * (dustLane - 0.22) * dustTex);
+
+        float coreW = exp(-(rho * rho) / 0.045);
+        float armCool = smoothstep(0.16, 0.58, rho) * max(0.0, arm);
+        vec3 warmCore = vec3(1.06, 1.00, 0.90);
+        vec3 coolArm = vec3(0.93, 0.99, 1.10);
+        morphTint = mix(vec3(1.0), warmCore, 0.80 * coreW);
+        morphTint = mix(morphTint, coolArm, 0.72 * armCool);
+      } else if (vProfile >= 1.5 && vProfile < 2.5) {
+        // Globular (2): crisp radial-seeded resolved star pinpoints fading outward from core.
+        mat2 rotA = mat2(0.84, -0.54, 0.54, 0.84);
+        mat2 rotB = mat2(0.46, 0.89, -0.89, 0.46);
+        float stars = 0.58 * dsoStarLayer(rotA * q, 7.5, qPx, rho, vSeed * 19.3 + 2.1)
+          + 0.42 * dsoStarLayer(rotB * q, 11.5, qPx, rho, vSeed * 29.7 + 11.4);
+        float polarRing = floor(rho * 9.0 + 0.5) / 9.0;
+        float polarAng = floor((ang / 6.2831853 + 0.5) * 18.0);
+        float speck = dsoHash21(vec2(polarRing * 17.3 + vSeed * 7.0, polarAng + vSeed * 13.0));
+        float radialPin = smoothstep(0.76, 0.98, speck) * (1.0 - smoothstep(0.35, 0.95, rho));
+        float unresolved = mix(0.86, 0.94, smoothstep(0.45, 0.95, rho));
+        float fadeOut = 1.0 - smoothstep(0.72, 1.0, rho);
+        morph = unresolved + fadeOut * (0.62 * stars + 0.24 * radialPin);
+        morphTint = mix(vec3(1.0), vec3(1.04, 1.00, 0.94), 0.35 * exp(-(rho * rho) / 0.08));
+      } else if (vProfile >= 2.5 && vProfile < 3.5) {
+        // Nebula / Open (3): soft deterministic multi-octave filamentary clouds in local q.
+        vec2 qn = q * 3.1 + vec2(vSeed * 13.7, vSeed * 5.3);
+        vec2 warp = vec2(dsoFbm(qn + vec2(1.7, 9.2)), dsoFbm(qn + vec2(8.3, 2.8))) - 0.5;
+        float cloud = dsoFbm(qn + warp * 1.15);
+        float ridge = 1.0 - abs(2.0 * dsoFbm(qn * 1.75 + warp * 0.9 + vec2(4.1, 6.7)) - 1.0);
+        ridge = ridge * ridge;
+        morph = 1.0 + 0.72 * (cloud - 0.48) + 0.44 * (ridge - 0.42);
+        morphTint = mix(vec3(0.95, 1.00, 1.05), vec3(1.04, 0.99, 0.96), smoothstep(0.32, 0.72, cloud));
+      } else if (vProfile >= 3.5 && vProfile < 4.5) {
+        // Planetary / Remnant (4): delicate glowing shell ring, dimmer cavity, faint white dwarf.
+        float shellNoise = 0.88 + 0.24 * dsoFbm(vec2(cos(ang), sin(ang)) * 1.8 + vSeed * 9.7);
+        float ds = (rho - 0.68) / 0.16;
+        float shell = exp(-ds * ds) * shellNoise;
+        float cavity = 1.0 - smoothstep(0.42, 0.70, rho);
+        float dwarf = exp(-(rho * rho) / 0.0014);
+        morph = 0.74 + 0.52 * shell - 0.18 * cavity + 0.56 * dwarf;
+        vec3 dwarfTint = vec3(0.90, 0.97, 1.16);
+        morphTint = mix(vec3(1.0), dwarfTint, (1.0 - smoothstep(0.0, 0.08, rho)) * 0.75);
+      }
+
+      morph = clamp(morph, 0.55, 1.55);
+      prof *= mix(1.0, morph, vDetail);
+      tint *= mix(vec3(1.0), morphTint, vDetail);
+    }
 
     float b = vMeanNl * prof;
     float lum = uGlowGain * (pow(uSkyNl + b, ${f(CURVE_POWER)}) - uSkyPow);
@@ -271,7 +404,7 @@ const glowFragmentShader = /* glsl */ `
     float x = mix(1.0, airmass(altDeg), uExtinction);
     vec3 ext = pow(vec3(10.0), -0.4 * K_RGB * (x - 1.0));
 
-    gl_FragColor = vec4(vColor * (lum * uTwilight * vWeight) * ext, 1.0);
+    gl_FragColor = vec4(tint * (lum * uTwilight * vWeight) * ext, 1.0);
   }
 `;
 

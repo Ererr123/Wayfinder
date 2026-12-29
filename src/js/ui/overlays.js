@@ -1,5 +1,5 @@
 // At most one overlay at a time, with one place that handles focus and inertness.
-const FOCUSABLE = 'button, input, [href], [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'button, input, select, textarea, [href], [tabindex]:not([tabindex="-1"])';
 
 export function createOverlays({ root, isMobile }) {
   const entries = new Map();

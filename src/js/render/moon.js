@@ -12,6 +12,7 @@ const QUAD_EXTENT = 1.08; // margin past limb for fwidth AA
 const RAD = Math.PI / 180;
 const DEG = 180 / Math.PI;
 const ALBEDO_SCALE = 1.25; // keeps bright craters/rays below texture clipping
+const SLOPE_MAX = 0.18; // normalizes per-texel height slopes into signed G/B channels
 
 // Matching eclipse.js constants so the visual shadow matches the physical eclipse curve.
 const SUN_RADIUS_KM = 695700;
@@ -97,6 +98,29 @@ function microCrater(px, py, pz, freq, amp, seed) {
   return amp * (0.62 * rim - 0.45 * floor);
 }
 
+// Seamless 3D crater bowl + raised rim elevation matching microCrater geometry.
+function microCraterHeight(px, py, pz, freq, amp, seed) {
+  const x = px * freq + seed;
+  const y = py * freq + seed * 1.37;
+  const z = pz * freq + seed * 0.73;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const iz = Math.floor(z);
+  if (hash3(ix + 13, iy + 29, iz + 47) < 0.22) return 0;
+  const cx = 0.5 + 0.12 * hash3(ix + 3, iy + 7, iz + 11);
+  const cy = 0.5 + 0.12 * hash3(ix + 19, iy + 5, iz + 23);
+  const cz = 0.5 + 0.12 * hash3(ix + 31, iy + 17, iz + 2);
+  const r = 0.10 + 0.18 * (0.5 + 0.5 * hash3(ix + 41, iy + 37, iz + 53));
+  const dx = (x - ix) - cx;
+  const dy = (y - iy) - cy;
+  const dz = (z - iz) - cz;
+  const d = Math.sqrt(dx * dx + dy * dy + dz * dz) / r;
+  if (d >= 1.35) return 0;
+  const rim = Math.exp(-((d - 0.95) * (d - 0.95)) / 0.08);
+  const bowl = 1.0 - smoothstep(0.0, 0.88, d);
+  return amp * (0.58 * rim - 0.82 * bowl);
+}
+
 // Seeded PRNG (mulberry32) used ONLY for artistic crater ray streaks.
 function mulberry32(seed) {
   let a = seed | 0;
@@ -140,6 +164,7 @@ function bakeMoonAlbedo() {
   const spots = SMALL_FEATURES.map((s) => ({ ...s, cosLat: Math.cos(s.lat * RAD) }));
 
   const data = new Uint8Array(TEX_W * TEX_H * 4);
+  const height = new Float32Array(TEX_W * TEX_H);
   for (let y = 0; y < TEX_H; y++) {
     const v = (y + 0.5) / TEX_H;
     const lat = (v - 0.5) * 180;
@@ -205,6 +230,18 @@ function bakeMoonAlbedo() {
         + microCrater(px, py, pz, 36.0, 0.052, 17.3)
       ) * craterScale;
 
+      // Deterministic scalar elevation for terminator slope relief:
+      // elevated rugged highlands, smooth flooded maria basins, subtle basin scarp rims, and craters.
+      const roughScale = 1.0 - 0.76 * mareWeight;
+      const rimWall = 0.08 * Math.exp(-((mareWeight - 0.25) * (mareWeight - 0.25)) / 0.042);
+      const mareRidge = 0.05 * mareWeight * (1.0 - Math.abs(fbm3(px * 14.0 + 2.1, py * 14.0 + 18.4, pz * 14.0 + 7.7)));
+      let elev = 0.30 * (1.0 - mareWeight) + rimWall + mareRidge
+        + (0.36 * fbm4(px * 7.2 + 4.3, py * 7.2 + 12.1, pz * 7.2 + 23.5)
+          + 0.18 * fbm3(px * 21.0 + 9.4, py * 21.0 + 3.2, pz * 21.0 + 16.7)) * roughScale
+        + (microCraterHeight(px, py, pz, 9.5, 0.42, 2.7)
+          + microCraterHeight(px, py, pz, 18.0, 0.34, 5.1)
+          + microCraterHeight(px, py, pz, 36.0, 0.20, 17.3)) * (1.0 - 0.62 * mareWeight);
+
       // Small Gazetteer craters (no invented craters beyond SMALL_FEATURES).
       for (let i = 0; i < spots.length; i++) {
         const sp = spots[i];
@@ -214,6 +251,13 @@ function bakeMoonAlbedo() {
         const dx = wrap180(lon - sp.lon) * sp.cosLat;
         if (Math.abs(dx) > pad) continue;
         const d = Math.hypot(dx, dy);
+        // Subtle topographic bowl and raised rim at exact Gazetteer crater positions.
+        const rNorm = d / Math.max(sp.radius, 0.35);
+        if (rNorm < 1.65) {
+          const cRim = Math.exp(-((rNorm - 1.0) * (rNorm - 1.0)) / 0.08);
+          const cBowl = 1.0 - smoothstep(0.0, 0.90, rNorm);
+          elev += 0.32 * (0.65 * cRim - 0.85 * cBowl);
+        }
         const rim = 1.0 - smoothstep(sp.radius * 0.5, sp.radius * 1.15, d);
         if (rim <= 0) continue;
         if (sp.effect === 'dark') {
@@ -257,11 +301,32 @@ function bakeMoonAlbedo() {
       albedo += rayBoost;
 
       const byte = Math.round(clamp01(albedo / ALBEDO_SCALE) * 255);
-      const off = (y * TEX_W + x) * 4;
+      const idx = y * TEX_W + x;
+      const off = idx * 4;
       data[off] = byte;
-      data[off + 1] = byte;
-      data[off + 2] = byte;
       data[off + 3] = 255;
+      height[idx] = elev;
+    }
+  }
+
+  // Pack finite-difference tangent-space slopes (dh/deast, dh/dnorth) into G and B (128 = flat).
+  for (let y = 0; y < TEX_H; y++) {
+    const v = (y + 0.5) / TEX_H;
+    const cosLat = Math.cos((v - 0.5) * Math.PI);
+    const eastScale = Math.min(2.5, 1.0 / Math.max(0.15, cosLat));
+    const ym = Math.max(0, y - 1);
+    const yp = Math.min(TEX_H - 1, y + 1);
+    const rowOff = y * TEX_W;
+    const rowM = ym * TEX_W;
+    const rowP = yp * TEX_W;
+    for (let x = 0; x < TEX_W; x++) {
+      const xm = x === 0 ? TEX_W - 1 : x - 1;
+      const xp = x === TEX_W - 1 ? 0 : x + 1;
+      const gx = (height[rowOff + xp] - height[rowOff + xm]) * 0.5 * eastScale;
+      const gy = (height[rowP + x] - height[rowM + x]) * 0.5;
+      const off = (rowOff + x) * 4;
+      data[off + 1] = 128 + Math.round(Math.max(-1, Math.min(1, gx / SLOPE_MAX)) * 127);
+      data[off + 2] = 128 + Math.round(Math.max(-1, Math.min(1, gy / SLOPE_MAX)) * 127);
     }
   }
 
@@ -330,11 +395,32 @@ const fragmentShader = /* glsl */ `
     float lon = atan(nBody.y, nBody.x);
     float lat = asin(clamp(nBody.z, -1.0, 1.0));
     vec2 uv = vec2(lon / (2.0 * PI) + 0.5, lat / PI + 0.5);
-    float albedo = texture2D(uAlbedo, uv).r * ${ALBEDO_SCALE.toFixed(2)};
+    vec4 tex = texture2D(uAlbedo, uv);
+    float albedo = tex.r * ${ALBEDO_SCALE.toFixed(2)};
+    float dhEast = (tex.g * 255.0 - 128.0) / 127.0;
+    float dhNorth = (tex.b * 255.0 - 128.0) / 127.0;
+
+    // Terminator-weighted tangent-space normal perturbation from baked height slopes.
+    // Strong raking relief near the terminator; smooth/subtle near full illumination.
+    float muSun = dot(nEqj, uToSun);
+    float termWeight = smoothstep(0.0, 0.35, 1.0 - muSun) * smoothstep(-0.02, 0.08, muSun);
+    vec3 nLit = nEqj;
+    if (termWeight > 0.001) {
+      vec3 eBody = vec3(-nBody.y, nBody.x, 0.0);
+      float eLen = length(eBody);
+      eBody = eLen > 1e-4 ? eBody / eLen : vec3(1.0, 0.0, 0.0);
+      vec3 nNorthBody = cross(nBody, eBody);
+      vec3 eEqj = eBody.x * uBodyX + eBody.y * uBodyY + eBody.z * uBodyZ;
+      vec3 nNorthEqj = nNorthBody.x * uBodyX + nNorthBody.y * uBodyY + nNorthBody.z * uBodyZ;
+      float raking = mix(0.12, 1.0, 1.0 - smoothstep(0.06, 0.48, muSun));
+      float limbGuard = mix(0.28, 1.0, smoothstep(0.03, 0.22, s));
+      float relief = 0.50 * termWeight * raking * limbGuard;
+      nLit = normalize(nEqj - relief * (dhEast * eEqj + dhNorth * nNorthEqj));
+    }
 
     // Lommel-Seeliger: flat across the disc at full Moon, sharp bright limb at crescent/quarter.
     float mu = max(s, 0.001);
-    float mu0 = max(0.0, dot(nEqj, uToSun));
+    float mu0 = max(0.0, dot(nLit, uToSun));
     float lommel = mu0 > 0.0 ? (2.0 * mu0) / (mu0 + mu) : 0.0;
 
     // Per-fragment curved Earth shadow using CPU-reduced km offsets (safe in float32).

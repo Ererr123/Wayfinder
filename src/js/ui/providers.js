@@ -45,11 +45,47 @@ function createCommandProvider(commands) {
   };
 }
 
-export function createProviders({ objects, choose, commands }) {
-  return [
+function createCoordProvider({ parseCoords, formatCoords, aim, openPinNew }) {
+  if (!parseCoords) return null;
+  return {
+    id: 'coords',
+    search(query) {
+      const parsed = parseCoords(query);
+      if (!parsed) return [];
+      const label = formatCoords
+        ? formatCoords(parsed.raHours, parsed.decDeg)
+        : `${parsed.raHours.toFixed(3)}h ${parsed.decDeg.toFixed(2)}°`;
+      const hits = [{
+        key: `coord:go:${label}`,
+        label: `Go to ${label}`,
+        detail: 'J2000 coordinates',
+        value: 'Jump',
+        score: 0.98,
+        run: () => { aim?.(parsed.vec); },
+      }];
+      if (openPinNew) {
+        hits.push({
+          key: `coord:pin:${label}`,
+          label: `Pin custom name at ${label}`,
+          detail: 'Save local marker / gift-star coordinates',
+          value: 'Pin',
+          score: 0.97,
+          run: () => { openPinNew({ raHours: parsed.raHours, decDeg: parsed.decDeg }); },
+        });
+      }
+      return hits;
+    },
+  };
+}
+
+export function createProviders({ objects, choose, commands, aim, parseCoords, formatCoords, openPinNew }) {
+  const list = [
     createObjectProvider({ objects, choose }),
     createCommandProvider(commands),
   ];
+  const coords = createCoordProvider({ parseCoords, formatCoords, aim, openPinNew });
+  if (coords) list.push(coords);
+  return list;
 }
 
 // Merged by score, then provider order, then each provider's own order.

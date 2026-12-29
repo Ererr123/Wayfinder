@@ -10,6 +10,7 @@ const CONSTELLATION_NAMES = new Map(CONSTELLATIONS.map((c) => [c.abbr, c.name]))
 
 export function initInspector({
   root, store, clock, objects, sky, horizontal, ofDate, modes, getFov, onZoomTo, getMoon, getLight,
+  onPin, onMeasure, getRulerStatus, onClearRuler,
 }) {
   const title = el('h2', { id: 'star-name' });
   const also = el('p', { id: 'info-also', class: 'muted' });
@@ -26,6 +27,37 @@ export function initInspector({
     },
   }, 'Zoom to');
   zoomBtn.hidden = true;
+  const pinBtn = el('button', {
+    type: 'button',
+    id: 'info-pin',
+    onclick: () => {
+      const { selection } = store.get();
+      if (selection && onPin) onPin(selection);
+    },
+  }, 'Pin custom name');
+  pinBtn.hidden = !onPin;
+  const measureBtn = el('button', {
+    type: 'button',
+    id: 'info-measure',
+    onclick: () => {
+      const { selection } = store.get();
+      if (selection && onMeasure) onMeasure(selection);
+      syncRuler();
+    },
+  }, 'Measure from here');
+  measureBtn.hidden = !onMeasure;
+  const actionsRow = el('div', { id: 'info-actions' }, zoomBtn, pinBtn, measureBtn);
+  const rulerClear = el('button', {
+    type: 'button',
+    id: 'info-ruler-clear',
+    onclick: () => {
+      onClearRuler?.();
+      syncRuler();
+    },
+  }, 'Clear');
+  const rulerText = el('span', { class: 'num' });
+  const rulerRow = el('p', { id: 'info-ruler', class: 'notice ruler-readout' }, rulerText, rulerClear);
+  rulerRow.hidden = true;
   const notice = el('p', { id: 'info-notice', class: 'notice' });
   const close = el('button', {
     type: 'button', id: 'info-close', class: 'close', 'aria-label': 'Close',
@@ -43,7 +75,7 @@ export function initInspector({
     'Rise and set allow for 34\' of refraction. Altitude does not.');
   const element = el('aside', {
     id: 'info-panel', class: 'surface', role: 'region', 'aria-label': 'Selected object',
-  }, close, title, also, zoomBtn, notice, object.node, position.node, events.node, footer);
+  }, close, title, also, actionsRow, rulerRow, notice, object.node, position.node, events.node, footer);
   element.hidden = true;
   root.append(element);
 
@@ -141,6 +173,22 @@ export function initInspector({
     }
   }
 
+  function syncRuler() {
+    if (!getRulerStatus) {
+      rulerRow.hidden = true;
+      return;
+    }
+    const status = getRulerStatus();
+    if (!status) {
+      rulerRow.hidden = true;
+      setText(measureBtn, 'Measure from here');
+      return;
+    }
+    rulerRow.hidden = false;
+    setText(rulerText, status.text);
+    setText(measureBtn, status.buttonLabel ?? 'Measure from here');
+  }
+
   function refresh() {
     shownAt = performance.now();
     const { selection, lat, lon, timeMode, settings } = store.get();
@@ -162,6 +210,7 @@ export function initInspector({
       currentTitle = '';
       currentAltitude = null;
       syncZoom();
+      syncRuler();
       return;
     }
 
@@ -170,6 +219,10 @@ export function initInspector({
     setText(title, currentTitle);
     setText(also, info.title.also.join(' · '));
     also.hidden = info.title.also.length === 0;
+    const hasPos = Boolean(source.position(selection.id, v));
+    pinBtn.hidden = !onPin || !hasPos;
+    if (!pinBtn.hidden) setText(pinBtn, selection.kind === 'pin' ? 'Edit pin' : 'Pin custom name');
+    measureBtn.hidden = !onMeasure || !hasPos;
     const shared = sharedRows(source, selection.id);
     currentAltitude = shared.altitude;
     const below = info.events !== null && shared.altitude !== null && shared.altitude < 0;
@@ -177,6 +230,7 @@ export function initInspector({
     setText(notice, text);
     notice.hidden = !text;
     syncZoom();
+    syncRuler();
 
     const [constellation, ...rest] = shared.rows;
     const showConstellation = constellation && info.events !== null;
@@ -201,4 +255,5 @@ export function initInspector({
     if (performance.now() - shownAt >= interval - 20) refresh();
   }, TICK_MS);
   refresh();
+  return { refresh };
 }
