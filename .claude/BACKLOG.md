@@ -2,7 +2,7 @@
 
 Ordered by dependency and visual/accuracy impact. `pm` checks items off as `release` commits them on `overnight/wayfinder-v2`.
 
-- [ ] **M1 — Foundation, Build System, Coordinate Fix & Security Cleanup**
+- [x] **M1 — Foundation, Build System, Coordinate Fix & Security Cleanup**
   - Vite (or clean local ESM + bundled deps: `three`, `astronomy-engine`) so Wayfinder builds & runs offline reliably.
   - Fix the East↔West handedness / compass bug (`computeSkyMatrix` + cardinals + camera look/drag) with verified unit tests (rising East, culminating South in NH, setting West, Polaris near `+lat`).
   - Remove dead Mapillary token from `src/js/config.js`, dead `ground-map.js` stub, unused `#map-view`, and deduplicate `src/data/hyg_v42.csv` (keep canonical `data/hyg_v42.csv`).

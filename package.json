@@ -10,7 +10,8 @@
     "preview": "vite preview --port 4173 --strictPort",
     "test": "node --test \"tests/unit/**/*.test.mjs\"",
     "test:data": "python -m unittest discover -s tests/data -p \"test_*.py\"",
-    "test:e2e": "npm run build && playwright test -c tests/e2e/playwright.config.js"
+    "test:e2e": "npm run build && playwright test -c tests/e2e/playwright.config.js",
+    "test:all": "node tests/run-all.mjs"
   },
   "dependencies": {
     "astronomy-engine": "2.1.19",
