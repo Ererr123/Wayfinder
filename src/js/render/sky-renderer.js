@@ -4,6 +4,7 @@ import { earthShadow, eclipseFactor, equivalentSunAlt, obscuration } from '../as
 import { extinctionMag } from '../astro/extinction.js';
 import { b1875ToJ2000 } from '../astro/b1875.js';
 import { applyMat3, azAltToWorld, worldToAzAlt } from '../astro/frames.js';
+import { STREAK_STRIDE, createMeteorField } from '../astro/meteors.js';
 import { milkyWayFactor, moonLoss, moonSkyBrightness, moonZenithLuminance } from '../astro/moonlight.js';
 import { drawnMagLimit, milkyWayGain, nakedEyeLimit, nightLuminance, twilightLimitOffset } from '../astro/night-sky.js';
 import { skyNanolamberts, visibility as dsoVisibility } from '../astro/surface-brightness.js';
@@ -16,6 +17,7 @@ import { ANCHORS } from './label-layout.js';
 import { createLabelLayer } from './labels.js';
 import { createBoundaries, createEquator, createFigures } from './lines.js';
 import { magLimit } from './mag-limit.js';
+import { createMeteors } from './meteors.js';
 import { createMilkyWay, milkyWayStrength } from './milky-way.js';
 import { createMoon } from './moon.js';
 import { pick as pickObjects } from './picking.js';
@@ -155,6 +157,45 @@ export function createSkyRenderer({
   const moon = createMoon();
   const planets = createPlanets(maxPointSize);
   const horizon = createHorizon();
+  const METEOR_CAPACITY = 12;
+  const meteors = createMeteors(METEOR_CAPACITY);
+  const meteorField = createMeteorField({ seed: 1, capacity: METEOR_CAPACITY });
+  const meteorStreaks = new Float32Array(METEOR_CAPACITY * STREAK_STRIDE);
+  const meteorViewTmp = { width: 1, height: 1, pixelRatio: 1, fovLimit: 6.5 };
+  let meteorRates = [];
+  let meteorTotalRate = 0;
+  let meteorCount = 0;
+  let meteorKeyUtc = -Infinity;
+  let meteorKeySun = NaN;
+  let meteorKeyBortle = -1;
+  let meteorKeyLat = NaN;
+  let meteorKeyLon = NaN;
+  let lastSky = null;
+  const meteorEnvTmp = { utcMs: 0, latDeg: 0, lonDeg: 0, sky: null, bortle: 3 };
+
+  function refreshMeteorRates() {
+    if (!showerSource?.rates || !lastSky) return;
+    const moved = Math.abs(lastSky.utcMs - meteorKeyUtc) >= 60000
+      || Math.abs(lastSky.sunAltDeg - meteorKeySun) >= 0.5
+      || settings.bortle !== meteorKeyBortle
+      || lastSky.latDeg !== meteorKeyLat
+      || lastSky.lonDeg !== meteorKeyLon;
+    if (!moved) return;
+    meteorKeyUtc = lastSky.utcMs;
+    meteorKeySun = lastSky.sunAltDeg;
+    meteorKeyBortle = settings.bortle;
+    meteorKeyLat = lastSky.latDeg;
+    meteorKeyLon = lastSky.lonDeg;
+    meteorEnvTmp.utcMs = lastSky.utcMs;
+    meteorEnvTmp.latDeg = lastSky.latDeg;
+    meteorEnvTmp.lonDeg = lastSky.lonDeg;
+    meteorEnvTmp.sky = lastSky;
+    meteorEnvTmp.bortle = settings.bortle;
+    meteorRates = showerSource.rates(meteorEnvTmp);
+    let sum = 0;
+    for (let i = 0; i < meteorRates.length; i++) sum += meteorRates[i].perHour;
+    meteorTotalRate = sum;
+  }
   let enlargeActive = false;
   function markerPositionOf(selection, out) {
     // Follow enlarged Galilean moon offsets when enlargeBodies is active.
@@ -168,6 +209,7 @@ export function createSkyRenderer({
   labelLayer.addSet(createCardinals());
   const conSource = objects?.get('constellation') ?? null;
   const dsoSource = objects?.get('dso') ?? null;
+  const showerSource = objects?.get('shower') ?? null;
   const conLabels = buildConstellationLabels(catalog, figureData, conSource);
 
   // J2000 data (including all Solar System bodies) rides eqjGroup; of-date data rides eqdGroup.
@@ -177,7 +219,7 @@ export function createSkyRenderer({
   eqdGroup.matrixAutoUpdate = false;
   eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, sun.object, moon.object, planets.points, planets.discs, marker.object);
   eqdGroup.add(equator.object);
-  scene.add(dome.object, eqjGroup, eqdGroup, horizon.object);
+  scene.add(dome.object, eqjGroup, eqdGroup, meteors.object, horizon.object);
 
   let width = 1;
   let height = 1;
@@ -318,6 +360,7 @@ export function createSkyRenderer({
     stars.setPixelRatio(ratio);
     planets.setPixelRatio(ratio);
     deepSky?.setPixelRatio(ratio);
+    meteors.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
     figures.setView(width, height, ratio);
     boundaries?.setView(width, height, ratio);
@@ -658,6 +701,20 @@ export function createSkyRenderer({
     refresh(nowMs, dtMs);
     const still = motion?.reduced || motion?.frozen;
     stars.setAir(settings.atmosphere, settings.atmosphere && settings.twinkle && !still);
+    const meteorsAllowed = Boolean(
+      settings.meteors && !still && timeRate !== 0 && Math.abs(timeRate) <= 1 && eqSunAlt < -6 && meteorRates.length > 0,
+    );
+    if (meteorsAllowed && dtMs > 0) {
+      meteorCount = meteorField.step(dtMs, meteorRates, meteorStreaks);
+      meteorViewTmp.width = width;
+      meteorViewTmp.height = height;
+      meteorViewTmp.pixelRatio = pixelRatio;
+      meteorViewTmp.fovLimit = limitInput.fovLimit;
+      meteors.update(meteorStreaks, meteorCount, meteorViewTmp);
+    } else if (meteorCount > 0 || meteors.object.visible) {
+      meteorCount = 0;
+      meteors.update(meteorStreaks, 0, meteorViewTmp);
+    }
     if (settings.atmosphere && skyView.update(sunAlt)) passes++;
     if (moonActive && moonSkyView.update(moonAltDeg)) passes++;
     // Tests need the finished picture at once. Otherwise the first frame goes out without the
@@ -687,6 +744,8 @@ export function createSkyRenderer({
       sunWorld[1] = sky.sunWorld[1];
       sunWorld[2] = sky.sunWorld[2];
       sunAlt = sky.sunAltDeg;
+      lastSky = sky;
+      refreshMeteorRates();
       labelDirty = true;
       updateLight();
     },
@@ -764,6 +823,7 @@ export function createSkyRenderer({
       horizon.setLandscape(next.landscape);
       post.setNightVision(next.nightVision);
       post.setBloom(next.bloom);
+      refreshMeteorRates();
       updateVisibility();
       updateLight();
     },
@@ -943,6 +1003,10 @@ export function createSkyRenderer({
 
     lightState() {
       return lightInfo;
+    },
+
+    meteors() {
+      return { rate: meteorTotalRate, count: meteorCount };
     },
 
     dso(id) {

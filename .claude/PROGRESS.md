@@ -84,6 +84,10 @@ Each completed milestone commit is appended by `release` below.
 - Tests: `npm test` 380/380 passed; `npm run build` passed (344 ms); `m6-deep-sky.spec.js` 7/7 passed (M31 PA error `0.07°`, Bortle 3 `diff +0.0620` -> Bortle 8 `+0.0150` -> daylight `0.00006`, M45 toggle diff `0`, M31/M32 pick distinct, `+2` draw calls default / `+3` with outlines).
 - Visual check: inspected M31+M32+M110 glow, M42 with Trapezium stars, and M13 — clean, restrained, zero cartoon purple blobs.
 
+### M7d: meteor showers (done)
+- Wired all 9 IMO annual meteor showers (`shower-source.js`, `meteors.js`, `render/meteors.js`) with live Bortle/Moon/twilight hourly rate caching, `meteors` toggle, help credit, `test-hook.js` `meteors()`, and `m7d-meteors.spec.js` (Perseids peak `61.5/hr`, winter quiet `0/hr`, simulated notice shown in inspector).
+- Zero streaks drawn when paused, `|rate| > 1`, twilight/daylight, reduced motion, or `?test=1`.
+
 ### Deferred for next session (cleanly left unstaged/untracked)
 - **M7d meteor showers**: standalone `src/js/render/meteors.js` already built and smoke-tested (needs wiring into `sky-renderer.js`/`main.js`/`settings.js`/`ui/layers.js`).
 - **M7c comets & asteroids**: backend (`elements.json`, `two-body.js`, `small-bodies.js`, `small-body-source.js`) ready; `deep-sky.js` already includes coma slots; needs `render/small-bodies.js` tail mesh + wiring.

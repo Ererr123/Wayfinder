@@ -12,6 +12,7 @@ const SHOWN = [
   'Some deep-sky object names',
   'A deep-sky object name and type',
   'Constellation figures and boundaries',
+  'Meteor showers, Meteor Shower Calendar 2027',
   'Sun, Moon and planet positions',
   'Moon feature positions',
   '3D rendering',

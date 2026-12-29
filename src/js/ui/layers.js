@@ -10,6 +10,7 @@ export const LAYERS = [
   { key: 'boundaries', label: 'Constellation boundaries' },
   { key: 'deepSky', label: 'Deep-sky objects' },
   { key: 'deepSkyOutlines', label: 'Deep-sky outlines' },
+  { key: 'meteors', label: 'Meteor showers' },
   { key: 'twinkle', label: 'Twinkling' },
   { key: 'milkyWay', label: 'Milky Way' },
   { key: 'bloom', label: 'Bloom' },

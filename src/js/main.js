@@ -7,6 +7,7 @@ import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
 import { createDeepSkySource } from './objects/deep-sky-source.js';
 import { createObjectRegistry } from './objects/registry.js';
+import { createShowerSource } from './objects/shower-source.js';
 import { createStarSource } from './objects/star-source.js';
 import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
 import { createSkyRenderer } from './render/sky-renderer.js';
@@ -70,11 +71,13 @@ async function init() {
     return dsoPromise;
   }
   const dsoSource = createDeepSkySource(loadDeepSkyData);
+  const showerSource = createShowerSource();
   const objects = createObjectRegistry([
     createBodySource(ephemeris),
     createStarSource(catalog),
     createConstellationSource(catalog, figures),
     dsoSource,
+    showerSource,
   ]);
 
   // Shared, live object: consumers read it when they are about to animate.
@@ -108,6 +111,7 @@ async function init() {
     view.setTimeRate?.(s.time.rate);
     // Update ephemeris before sky consumers so discs, eclipse light and moonlight stay in sync.
     const bodiesChanged = ephemeris.update(utc, s.lat, s.lon);
+    showerSource.update(utc);
     if (sky.update(utc, s.lat, s.lon)) view.applySky(sky.state);
     if (bodiesChanged) view.bodiesMoved();
     if (catalog.setEpoch(sky.state.yearsSinceJ2000)) {
