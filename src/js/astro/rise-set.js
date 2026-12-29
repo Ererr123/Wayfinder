@@ -28,8 +28,8 @@ export function riseTransitSet({ raHours, decDeg, latDeg, lstHours, utcMs, riseA
   const nextEventMs = (targetHa) => utcMs + (wrap24(targetHa - currentHa) / SIDEREAL_PER_SOLAR) * HOUR_MS;
 
   if (denom < 1e-9) {
-    const signLat = latDeg < 0 ? -1 : 1;
-    const kind = decDeg * signLat > riseAltDeg ? 'circumpolar' : 'never';
+    // Observer or object at a pole: the altitude never changes.
+    const kind = transitAltDeg > riseAltDeg ? 'circumpolar' : 'never';
     return {
       kind,
       riseMs: null,

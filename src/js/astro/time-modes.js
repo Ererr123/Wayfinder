@@ -5,7 +5,8 @@ import { lmtFields, lmtToUtcMs, daysInMonth, stepLmtField, clampUtcMs } from './
 const MIN_YEAR = 1;
 const MAX_YEAR = 3000;
 const MINUTE_MS = 60000;
-const HALF_DAY_MS = 12 * 3600000;
+// Wall time read as UTC is up to 14 h off, so a shorter probe can miss the transition.
+const PROBE_MS = 24 * 3600000;
 const CIVIL_START_MS = Date.UTC(1900, 0, 1, 0, 0, 0, 0);
 
 function isIntInRange(value, lo, hi) {
@@ -62,8 +63,8 @@ export function createTimeModes({ civilOffsetMin, zoneName }) {
 
     // Resolve DST transitions consistently regardless of UTC offset sign:
     // overlaps pick the earliest matching instant; gaps move forward by the gap.
-    const offBefore = Math.round(civilOffsetMin(wallMs - HALF_DAY_MS));
-    const offAfter = Math.round(civilOffsetMin(wallMs + HALF_DAY_MS));
+    const offBefore = Math.round(civilOffsetMin(wallMs - PROBE_MS));
+    const offAfter = Math.round(civilOffsetMin(wallMs + PROBE_MS));
     const offsets = new Set([offBefore, offGuess, offRecomp, offAfter]);
     const exact = [];
     for (const off of offsets) {
@@ -117,7 +118,9 @@ export function createTimeModes({ civilOffsetMin, zoneName }) {
       } else {
         throw new RangeError(`Unknown field: ${field}`);
       }
-      return clampUtcMs(toUtcMs('civil', { year, month, day, hour, min, sec }, lonDeg) + subSecond, lonDeg);
+      const next = toUtcMs('civil', { year, month, day, hour, min, sec }, lonDeg) + subSecond;
+      // The year limits are those of the displayed calendar, not of LMT.
+      return clampUtcMs(next, offsetMinutes('civil', next, lonDeg) / 4);
     }
     return stepLmtField(utcMs, lonDeg, field, dir);
   }

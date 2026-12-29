@@ -104,3 +104,13 @@ test('Sirius at lat 40 agrees with astronomy-engine within 2 minutes', () => {
     }
   }
 });
+
+test('an object at a celestial pole keeps the altitude of that pole', () => {
+  const kind = (latDeg, decDeg, riseAltDeg) =>
+    riseTransitSet({ raHours: 0, decDeg, latDeg, lstHours: 0, utcMs: 0, riseAltDeg }).kind;
+  assert.equal(kind(0.5, -90), 'circumpolar'); // refraction lifts it above the horizon
+  assert.equal(kind(-0.5, 90), 'circumpolar');
+  assert.equal(kind(20, 90, 30), 'never');
+  assert.equal(kind(40, -90), 'never');
+  assert.equal(kind(-90, -30), 'circumpolar');
+});

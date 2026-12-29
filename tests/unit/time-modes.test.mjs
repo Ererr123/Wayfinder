@@ -104,3 +104,28 @@ test('stepping from the repeated hour does not gain an hour', () => {
     assert.deepEqual([f.hour, f.min], [1, 30], field);
   }
 });
+
+test('the repeated hour takes the first occurrence at UTC+12 and beyond', () => {
+  const end = Date.UTC(2024, 3, 6, 14); // both zones change at this instant
+  for (const [dst, std, hour, min, want] of [
+    [780, 720, 2, 30, Date.UTC(2024, 3, 6, 13, 30)], // Auckland
+    [825, 765, 3, 0, Date.UTC(2024, 3, 6, 13, 15)], // Chatham
+  ]) {
+    const modes = createTimeModes({ civilOffsetMin: (ms) => (ms < end ? dst : std), zoneName: 'x' });
+    assert.equal(modes.toUtcMs('civil', { year: 2024, month: 4, day: 7, hour, min, sec: 0 }, 175), want);
+  }
+});
+
+test('civil steps stop at the end of the displayed year 3000', () => {
+  const fixed = (offset) => createTimeModes({ civilOffsetMin: () => offset, zoneName: 'x' });
+  const show = (modes, ms, lon) => {
+    const f = modes.fields('civil', ms, lon);
+    return [f.year, f.month, f.day, f.hour, f.min, f.sec];
+  };
+  const cet = fixed(60);
+  const stepped = cet.step('civil', Date.UTC(3000, 11, 31, 22, 30), -3.7, 'day', 1);
+  assert.deepEqual(show(cet, stepped, -3.7), [3000, 12, 31, 23, 59, 59]);
+  const ist = fixed(330);
+  const kept = ist.step('civil', Date.UTC(2999, 11, 31, 18, 15), 91.74, 'year', 1);
+  assert.deepEqual(show(ist, kept, 91.74), [3000, 12, 31, 23, 45, 0]);
+});
