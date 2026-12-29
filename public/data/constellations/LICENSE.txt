@@ -1,0 +1,13 @@
+figures.json: constellation figures
+boundaries.json: IAU boundary edges, equator and equinox B1875, from the same source
+
+Source: Stellarium Sky Cultures, "western", https://github.com/Stellarium/stellarium-skycultures
+Commit: 106e11d6213f2449e85c49d7b4f337bd7acc03ac
+Attribution: Stellarium's team
+Licence, as worded by the source (no version is stated):
+
+Text and data: CC BY-SA
+
+Changes: reduced to chains of Hipparcos numbers and English names; duplicate segments
+removed; the code "Tra" written "TrA". Boundary edges: coordinates in hours and degrees,
+meridians written south to north and parallels eastward.

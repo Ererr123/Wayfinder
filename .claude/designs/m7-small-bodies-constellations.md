@@ -315,7 +315,7 @@ npm run test:all
 **7b**: AC 4 with 1,000 seeded points; the corner check in 4.2; a screenshot near each pole.
 
 **7c**
-- Barker's equation at `e = 1`; Kepler's equation at `e = 0, 0.5, 0.97`; the hyperbolic form at 1.5. Results at `e = 1 - 1e-8`, `1`, `1 + 1e-8` agree within 1e-6 AU over 100 years.
+- Barker's equation at `e = 1`; Kepler's equation at `e = 0, 0.5, 0.97`; the hyperbolic form at 1.5. Near `e = 1` the distance from the parabola shrinks in proportion to `e - 1`; a fixed 1e-6 AU is impossible, because the true orbits differ by up to 3e-4 AU after 100 years.
 - Horizons fixtures: within 2 arcmin at each epoch; the edge of `validDays` under 10 arcmin.
 - Ion tail within 2 degrees of the anti-solar angle on screen.
 - C/2020 F3 in July 2020 visible at Bortle 3; 67P at a poor apparition not visible.

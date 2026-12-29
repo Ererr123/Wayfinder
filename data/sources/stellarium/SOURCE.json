@@ -1,0 +1,23 @@
+{
+ "name": "Stellarium Sky Cultures, \"western\"",
+ "repository": "https://github.com/Stellarium/stellarium-skycultures",
+ "commit": "106e11d6213f2449e85c49d7b4f337bd7acc03ac",
+ "retrieved": "2026-12-29",
+ "license": "Text and data: CC BY-SA",
+ "licenseNote": "Version not stated by the source. Illustrations are under the Free Art License and none are copied.",
+ "attribution": "Stellarium's team",
+ "files": {
+  "index.json": {
+   "url": "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/106e11d6213f2449e85c49d7b4f337bd7acc03ac/western/index.json",
+   "upstreamSha256": "a861accd345249a185a5ecfc2a516f34291c0aa52f4bb8d8337ffc53e9cef6b9",
+   "storedSha256Lf": "b107f76a365381a86534503da686e2d9b7d93a41f8f0b42586b1c7ae0d8331b3",
+   "changes": "Trimmed: kept id, the edges block and each constellation's id, iau, common_name and lines. Image references, asterisms and all else removed."
+  },
+  "description.md": {
+   "url": "https://raw.githubusercontent.com/Stellarium/stellarium-skycultures/106e11d6213f2449e85c49d7b4f337bd7acc03ac/western/description.md",
+   "upstreamSha256": "dfac2bb33ce1bbd0082601b2fad90182c085b15bbdeeb3b49490dc7ad7b804e1",
+   "storedSha256Lf": "dfac2bb33ce1bbd0082601b2fad90182c085b15bbdeeb3b49490dc7ad7b804e1",
+   "changes": "Unchanged."
+  }
+ }
+}
