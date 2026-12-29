@@ -320,6 +320,19 @@ canvas.dragging { cursor: grabbing; }
 
 #loc-lst { font-variant-numeric: tabular-nums; }
 
+/* Cardinal direction labels */
+.cardinal {
+  position: fixed;
+  z-index: 3;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(130, 175, 255, 0.55);
+  text-shadow: 0 0 10px rgba(0, 0, 12, 0.95);
+}
+
 /* Hints and counter */
 #hints {
   position: absolute;

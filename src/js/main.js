@@ -1,6 +1,7 @@
 import * as THREE from 'https://unpkg.com/three@0.160.0/build/three.module.js';
 import { loadStarCatalog, radec2xyz, spectralColor, magToSize, CONSTELLATIONS } from './catalog.js';
 import { calcLST } from './sidereal.js';
+import { solarPosition, sunAltRad, precessMatrix } from './astro.js';
 import { initLocationPanel } from './location-ui.js';
 import { createGroundMap } from './ground-map.js';
 import { createGrassField } from './grass.js';
@@ -8,8 +9,7 @@ import { createTreeLine }  from './trees.js';
 
 const DEFAULT_LAT = 40;
 
-// Rotation matrix: celestial frame → observer local frame (+X=east, +Y=up, +Z=north).
-// Rows are the east, zenith, north unit vectors expressed in celestial coordinates.
+// Rotation matrix: celestial equinox-of-date frame → observer local frame (+X=east, +Y=up, +Z=north).
 function computeSkyMatrix(lat_deg, lst_hours) {
   const lat  = lat_deg   * Math.PI / 180;
   const lst  = lst_hours * Math.PI / 12;
@@ -24,47 +24,146 @@ function computeSkyMatrix(lat_deg, lst_hours) {
   );
 }
 
+// Apply a THREE.Matrix4 (upper-left 3×3) to a flat Float32Array of xyz triples in-place.
+function applyMat4ToF32(arr, mat) {
+  const e = mat.elements; // column-major in Three.js
+  for (let i = 0; i < arr.length; i += 3) {
+    const x = arr[i], y = arr[i+1], z = arr[i+2];
+    arr[i]   = e[0]*x + e[4]*y + e[8]*z;
+    arr[i+1] = e[1]*x + e[5]*y + e[9]*z;
+    arr[i+2] = e[2]*x + e[6]*y + e[10]*z;
+  }
+}
+
 async function init() {
   const catalog = await loadStarCatalog();
   const canvas  = document.getElementById('c');
   let W = window.innerWidth, H = window.innerHeight;
 
-  // alpha: true → canvas is transparent where nothing is drawn,
-  // letting the Mapbox div behind show through.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setSize(W, H);
-  renderer.setClearColor(0x000000, 0);  // transparent clear
+  renderer.setClearColor(0x000000, 0);
 
   const scene  = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(70, W / H, 0.1, 5000);
   camera.position.set(0, 0, 0);
 
-  // ── Sky pivot ─────────────────────────────────────────────────────────────
+  // ── Sky dome ───────────────────────────────────────────────────────────────
+  // Large inverted sphere; fragment shader blends night/twilight/day gradient.
+  const skyDome = new THREE.Mesh(
+    new THREE.SphereGeometry(2000, 32, 16),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      depthTest: false,
+      uniforms: {
+        uSunAlt:  { value: -1.0 },   // sun altitude in radians
+        uSunDir:  { value: new THREE.Vector3(0, -1, 0) }, // sun world-space direction
+      },
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uSunAlt;
+        uniform vec3  uSunDir;
+        varying vec3  vWorldPos;
+
+        void main() {
+          vec3 dir = normalize(vWorldPos);
+          float cosUp = dir.y; // 1 = zenith, -1 = nadir
+
+          // Discard below-horizon pixels; let ground mesh + Mapbox show through.
+          if (cosUp < -0.04) discard;
+
+          // --- colour stops ---
+          vec3 nightZenith   = vec3(0.000, 0.002, 0.025);
+          vec3 nightHorizon  = vec3(0.003, 0.008, 0.040);
+          vec3 dayZenith     = vec3(0.085, 0.260, 0.620);
+          vec3 dayHorizon    = vec3(0.420, 0.620, 0.840);
+          vec3 dawnZenith    = vec3(0.050, 0.060, 0.180);
+          vec3 dawnHorizon   = vec3(0.750, 0.280, 0.080);
+          vec3 duskHorizon   = vec3(0.820, 0.350, 0.050);
+
+          // Day factor: 0 = night, 1 = full day
+          // Sunrise begins at ~ -6° (civil twilight), full day at ~ +10°
+          float dayF = smoothstep(-0.105, 0.175, uSunAlt); // radians
+
+          // Twilight factor: peaks when sun is near the horizon
+          float twilF = exp(-uSunAlt * uSunAlt * 40.0) * smoothstep(-0.35, 0.0, uSunAlt);
+
+          // Horizon proximity (for sunset/dawn glow spread)
+          float horizProx = pow(max(0.0, 1.0 - abs(cosUp) * 6.0), 2.0);
+
+          // Vertical gradient (0 = horizon, 1 = zenith)
+          float vg = smoothstep(0.0, 0.7, cosUp);
+
+          // Night sky gradient
+          vec3 nightSky = mix(nightHorizon, nightZenith, vg);
+
+          // Day sky gradient
+          vec3 daySky = mix(dayHorizon, dayZenith, vg);
+
+          // Blend night → dawn/dusk horizon glow → day
+          vec3 sky = mix(nightSky, daySky, dayF);
+
+          // Add warm dawn/dusk glow near horizon when sun is near the horizon
+          vec3 glowColor = mix(dawnHorizon, duskHorizon, smoothstep(-0.2, 0.2, uSunAlt));
+          sky = mix(sky, glowColor, twilF * horizProx * 0.75);
+
+          // Soft fade at the very horizon edge (blend with thin haze)
+          float edgeFade = smoothstep(-0.04, 0.05, cosUp);
+          sky *= edgeFade;
+
+          gl_FragColor = vec4(sky, 1.0);
+        }
+      `,
+    })
+  );
+  skyDome.renderOrder = -1;
+  scene.add(skyDome);
+
+  // ── Sky pivot (stars rotate with sidereal time) ───────────────────────────
   const skyPivot = new THREE.Object3D();
   skyPivot.matrixAutoUpdate = false;
   scene.add(skyPivot);
 
-  // Stars
-  const positions = [], colors = [], sizes = [];
-  catalog.forEach(s => {
+  // ── Build J2000.0 star positions (base arrays, kept for precession) ────────
+  const starJ2000   = new Float32Array(catalog.length * 3);
+  const starColors  = new Float32Array(catalog.length * 3);
+  const starSizes   = new Float32Array(catalog.length);
+  catalog.forEach((s, i) => {
     const p = radec2xyz(s[1], s[2]);
-    positions.push(p.x, p.y, p.z);
+    starJ2000[i*3]   = p.x;
+    starJ2000[i*3+1] = p.y;
+    starJ2000[i*3+2] = p.z;
     const c = spectralColor(s[5]);
-    colors.push(c.r, c.g, c.b);
-    sizes.push(magToSize(s[3]));
+    starColors[i*3]   = c.r;
+    starColors[i*3+1] = c.g;
+    starColors[i*3+2] = c.b;
+    starSizes[i] = magToSize(s[3]);
   });
 
+  // Working copy that gets overwritten by precession
+  const starPositions = starJ2000.slice();
+
   const starGeom = new THREE.BufferGeometry();
-  starGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  starGeom.setAttribute('color',    new THREE.Float32BufferAttribute(colors, 3));
-  starGeom.setAttribute('size',     new THREE.Float32BufferAttribute(sizes, 1));
+  starGeom.setAttribute('position', new THREE.Float32BufferAttribute(starPositions, 3));
+  starGeom.setAttribute('color',    new THREE.Float32BufferAttribute(starColors, 3));
+  starGeom.setAttribute('size',     new THREE.Float32BufferAttribute(starSizes, 1));
 
   const starMat = new THREE.ShaderMaterial({
     vertexColors: true,
     transparent: true,
     depthWrite: false,
-    uniforms: { selectedIdx: { value: -1.0 } },
+    uniforms: {
+      selectedIdx: { value: -1.0 },
+      uNightFade:  { value: 1.0 },  // 0 = stars invisible (full day), 1 = fully visible
+    },
     vertexShader: `
       attribute float size;
       varying vec3  vColor;
@@ -81,13 +180,14 @@ async function init() {
     fragmentShader: `
       varying vec3  vColor;
       varying float vSel;
+      uniform float uNightFade;
       void main() {
         vec2  uv   = gl_PointCoord - 0.5;
         float dist = length(uv);
         if (dist > 0.5) discard;
         float core = 1.0 - smoothstep(0.0,  0.15, dist);
         float halo = 1.0 - smoothstep(0.12, 0.50, dist);
-        float a    = clamp(core + halo * 0.55, 0.0, 1.0);
+        float a    = clamp(core + halo * 0.55, 0.0, 1.0) * uNightFade;
         vec3 col = mix(vColor, vec3(1.0), core * 0.45);
         if (vSel > 0.5) {
           col = mix(vec3(1.0, 0.88, 0.28), vec3(1.0), core * 0.5);
@@ -101,8 +201,7 @@ async function init() {
   const starPoints = new THREE.Points(starGeom, starMat);
   skyPivot.add(starPoints);
 
-
-  // Celestial equator
+  // ── Celestial equator ──────────────────────────────────────────────────────
   const eqPts = [];
   for (let i = 0; i <= 128; i++) {
     const a = (i / 128) * Math.PI * 2;
@@ -114,44 +213,79 @@ async function init() {
     color: 0x1133aa, opacity: 0.12, transparent: true,
   })));
 
-  // Constellation lines
+  // ── Constellation lines ────────────────────────────────────────────────────
   const nameToIdx = {};
   catalog.forEach((s, i) => { nameToIdx[s[0]] = i; });
-  const lineVerts = [];
+
+  // Build J2000 base array for constellation lines
+  const conPairs = [];
   Object.values(CONSTELLATIONS).flat().forEach(([a, b]) => {
     const ia = nameToIdx[a], ib = nameToIdx[b];
     if (ia == null || ib == null) return;
-    const pa = radec2xyz(catalog[ia][1], catalog[ia][2], 496);
-    const pb = radec2xyz(catalog[ib][1], catalog[ib][2], 496);
-    lineVerts.push(pa.x, pa.y, pa.z, pb.x, pb.y, pb.z);
+    conPairs.push(ia, ib);
   });
+
+  const lineJ2000 = new Float32Array(conPairs.length * 3);
+  conPairs.forEach((idx, vi) => {
+    lineJ2000[vi*3]   = starJ2000[idx*3];
+    lineJ2000[vi*3+1] = starJ2000[idx*3+1];
+    lineJ2000[vi*3+2] = starJ2000[idx*3+2];
+  });
+
+  const linePositions = lineJ2000.slice();
   const lineGeom = new THREE.BufferGeometry();
-  lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(lineVerts, 3));
+  lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(linePositions, 3));
   skyPivot.add(new THREE.LineSegments(lineGeom, new THREE.LineBasicMaterial({
     color: 0x2255bb, opacity: 0.32, transparent: true,
   })));
 
-  // ── Ground — procedural grass texture ─────────────────────────────────────
-  // Night grass ground — very dark green, fine noise variation
+  // ── Sun ───────────────────────────────────────────────────────────────────
+  const sunGeom = new THREE.BufferGeometry();
+  sunGeom.setAttribute('position', new THREE.Float32BufferAttribute([0, 490, 0], 3));
+
+  const sunMat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      void main() {
+        gl_PointSize = 38.0;
+        gl_Position  = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      void main() {
+        vec2  uv   = gl_PointCoord - 0.5;
+        float d    = length(uv);
+        if (d > 0.5) discard;
+        float disc = 1.0 - smoothstep(0.0, 0.22, d);
+        float halo = 1.0 - smoothstep(0.18, 0.50, d);
+        float a    = clamp(disc + halo * 0.45, 0.0, 1.0);
+        vec3 col   = mix(vec3(1.00, 0.90, 0.55), vec3(1.00, 0.98, 0.85), disc);
+        gl_FragColor = vec4(col, a);
+      }
+    `,
+  });
+
+  const sunPoint = new THREE.Points(sunGeom, sunMat);
+  skyPivot.add(sunPoint);
+
+  // ── Ground ─────────────────────────────────────────────────────────────────
   const grassCanvas = document.createElement('canvas');
   grassCanvas.width = grassCanvas.height = 512;
   const gCtx = grassCanvas.getContext('2d');
-
   const px = gCtx.getImageData(0, 0, 512, 512);
   const d  = px.data;
   for (let i = 0; i < d.length; i += 4) {
     const n = (Math.random() - 0.5) * 10;
-    d[i]   = Math.max(0, Math.min(255,  3 + n * 0.4));   // R — very low
-    d[i+1] = Math.max(0, Math.min(255,  8 + n * 0.8));   // G — dominant but dark
-    d[i+2] = Math.max(0, Math.min(255,  2 + n * 0.3));   // B — very low
+    d[i]   = Math.max(0, Math.min(255,  3 + n * 0.4));
+    d[i+1] = Math.max(0, Math.min(255,  8 + n * 0.8));
+    d[i+2] = Math.max(0, Math.min(255,  2 + n * 0.3));
     d[i+3] = 255;
   }
   gCtx.putImageData(px, 0, 0);
-
-  const grassTex  = new THREE.CanvasTexture(grassCanvas);
-  grassTex.wrapS  = grassTex.wrapT = THREE.RepeatWrapping;
+  const grassTex = new THREE.CanvasTexture(grassCanvas);
+  grassTex.wrapS = grassTex.wrapT = THREE.RepeatWrapping;
   grassTex.repeat.set(40, 40);
-
   const groundMesh = new THREE.Mesh(
     new THREE.CircleGeometry(140, 80),
     new THREE.MeshBasicMaterial({ map: grassTex })
@@ -160,9 +294,25 @@ async function init() {
   groundMesh.position.y = -0.5;
   scene.add(groundMesh);
 
-  // ── Grass field + tree line ────────────────────────────────────────────────
   const grassMat = createGrassField(scene);
   createTreeLine(scene);
+
+  // ── Cardinal labels ────────────────────────────────────────────────────────
+  const _CARDINALS = [
+    { label: 'N', dir: new THREE.Vector3(0, 0,  1) },
+    { label: 'S', dir: new THREE.Vector3(0, 0, -1) },
+    { label: 'E', dir: new THREE.Vector3(1, 0,  0) },
+    { label: 'W', dir: new THREE.Vector3(-1, 0, 0) },
+  ];
+  const _cardinalEls = _CARDINALS.map(({ label }) => {
+    const el = document.createElement('div');
+    el.className = 'cardinal';
+    el.textContent = label;
+    document.body.appendChild(el);
+    return el;
+  });
+  const _cFwd = new THREE.Vector3();
+  const _cPos = new THREE.Vector3();
 
   // ── Sky matrix ─────────────────────────────────────────────────────────────
   function setSkyMatrix(m) {
@@ -175,8 +325,6 @@ async function init() {
   setSkyMatrix(computeSkyMatrix(DEFAULT_LAT, 0));
 
   // ── Camera / view state ────────────────────────────────────────────────────
-  // azimuth:  compass bearing (0 = north, π = south, clockwise)
-  // altitude: radians above horizon (0 = horizontal, π/2 = zenith)
   let azimuth  = Math.PI;
   let altitude = 0.1;
   let fov      = 70;
@@ -186,7 +334,6 @@ async function init() {
   const _worldUp    = new THREE.Vector3(0, 1, 0);
   const _camOrigin  = new THREE.Vector3(0, 0, 0);
 
-  // Ground map
   const groundMap = createGroundMap('map-view');
   const horizonEl = document.getElementById('horizon-line');
   let locationSet = false;
@@ -197,7 +344,6 @@ async function init() {
   }
 
   function updateView() {
-    // Camera orientation
     _lookTarget.set(
       Math.sin(azimuth) * Math.cos(altitude),
       Math.sin(altitude),
@@ -270,13 +416,15 @@ async function init() {
   const mouse     = new THREE.Vector2();
 
   function starWorldPos(idx) {
-    const s = catalog[idx];
-    return radec2xyz(s[1], s[2], 1).applyMatrix4(skyPivot.matrix);
+    const a = starGeom.attributes.position.array;
+    return new THREE.Vector3(a[idx*3], a[idx*3+1], a[idx*3+2])
+      .normalize()
+      .applyMatrix4(skyPivot.matrix);
   }
 
   function isStarVisible(idx) {
-    if (!locationSet) return true;          // no location yet — assume visible
-    return starWorldPos(idx).y > 0;        // above horizon
+    if (!locationSet) return true;
+    return starWorldPos(idx).y > 0;
   }
 
   function selectStar(idx) {
@@ -293,7 +441,7 @@ async function init() {
   }
 
   function pointCameraAtStar(idx) {
-    if (!isStarVisible(idx)) return;       // don't redirect camera to below-horizon stars
+    if (!isStarVisible(idx)) return;
     const wp = starWorldPos(idx);
     altitude = Math.asin(Math.max(-1, Math.min(1, wp.y)));
     azimuth  = Math.atan2(wp.x, wp.z);
@@ -331,14 +479,11 @@ async function init() {
   searchInput.addEventListener('input', () => {
     const q = searchInput.value.toLowerCase().trim();
     if (q.length < 1) { clearSearch(); return; }
-
     const hits = catalog
       .map((s, i) => ({ s, i }))
       .filter(({ s }) => s[0].toLowerCase().includes(q))
       .slice(0, 8);
-
     if (!hits.length) { clearSearch(); return; }
-
     searchDivider.style.display = 'block';
     searchResults.innerHTML = hits.map(({ s, i }) =>
       `<div class="result-item" data-idx="${i}">
@@ -346,7 +491,6 @@ async function init() {
          <span class="result-mag">mag ${Number(s[3]).toFixed(2)}</span>
        </div>`
     ).join('');
-
     searchResults.querySelectorAll('.result-item').forEach(el => {
       el.addEventListener('click', () => {
         const idx = parseInt(el.dataset.idx);
@@ -362,23 +506,69 @@ async function init() {
     if (!e.target.closest('#search-wrap')) clearSearch();
   });
 
-  // ── Location → sky + map orientation ──────────────────────────────────────
-  function orientToLocation(lat_deg, lon_deg, lst_hours) {
+  // ── Location → sky orientation ─────────────────────────────────────────────
+  // Apply precession to star and constellation-line geometry for Julian Date jd.
+  let _lastPrecT = NaN;
+
+  function applyPrecession(jd) {
+    const T = (jd - 2451545.0) / 36525;
+
+    // Only recompute if T changed significantly (> ~0.01 century = ~1 year)
+    if (Math.abs(T - _lastPrecT) < 0.001) return;
+    _lastPrecT = T;
+
+    const P = precessMatrix(T);
+
+    // Precess star positions (starPositions === starGeom.attributes.position.array)
+    starPositions.set(starJ2000);
+    applyMat4ToF32(starPositions, P);
+    starGeom.attributes.position.needsUpdate = true;
+
+    // Precess constellation line endpoints (linePositions === lineGeom.attributes.position.array)
+    linePositions.set(lineJ2000);
+    applyMat4ToF32(linePositions, P);
+    lineGeom.attributes.position.needsUpdate = true;
+  }
+
+  function orientToLocation(lat_deg, lon_deg, lst_hours, jd, snap = true) {
+    // Precession: update star and constellation-line positions for this epoch
+    applyPrecession(jd);
+
+    // Sun: compute position in equinox-of-date frame and place in sky pivot
+    const sun = solarPosition(jd);
+    const sunPos = radec2xyz(sun.ra, sun.dec, 490);
+    sunPoint.geometry.attributes.position.setXYZ(0, sunPos.x, sunPos.y, sunPos.z);
+    sunPoint.geometry.attributes.position.needsUpdate = true;
+
+    // Sky matrix: rotate equinox-of-date frame → observer horizon frame
     setSkyMatrix(computeSkyMatrix(lat_deg, lst_hours));
+
+    // Update sky dome gradient based on sun altitude
+    const alt = sunAltRad(lat_deg, lst_hours, sun.ra, sun.dec);
+    skyDome.material.uniforms.uSunAlt.value = alt;
+
+    // Fade stars out during the day (visible during twilight and below)
+    const nightFade = 1.0 - Math.max(0, Math.min(1, (alt + 0.07) / 0.22));
+    starMat.uniforms.uNightFade.value = nightFade;
+
+    // Hide sun sprite when below horizon (ground mesh handles visual cutoff
+    // but this avoids a bright dot poking through the ground edge)
+    sunPoint.visible = true;
+
     autoSpin   = false;
     locationSet = true;
-    azimuth    = Math.PI;
-    altitude   = 0.1;
-
-    if (groundMap.isReady) groundMap.setLocation(lat_deg, lon_deg);
-
-    horizonEl.style.display = 'block';
-    updateView();
+    if (snap) {
+      azimuth  = Math.PI;
+      altitude = 0.1;
+      if (groundMap.isReady) groundMap.setLocation(lat_deg, lon_deg);
+      horizonEl.style.display = 'block';
+      updateView();
+    }
   }
 
   initLocationPanel(orientToLocation);
 
-  // ── Render loop ────────────────────────────────────────────────────────────
+  // ── Render loop ─────────────────────────────────────────────────────────────
   document.getElementById('counter').textContent = `${catalog.length} named stars`;
 
   function animate() {
@@ -388,6 +578,17 @@ async function init() {
       autoSpinLST = (autoSpinLST + 0.001) % 24;
       setSkyMatrix(computeSkyMatrix(DEFAULT_LAT, autoSpinLST));
     }
+
+    camera.getWorldDirection(_cFwd);
+    _CARDINALS.forEach(({ dir }, i) => {
+      const el = _cardinalEls[i];
+      if (dir.dot(_cFwd) <= 0) { el.style.display = 'none'; return; }
+      _cPos.copy(dir).project(camera);
+      el.style.display = '';
+      el.style.left = ((_cPos.x + 1) * 0.5 * W) + 'px';
+      el.style.top  = ((1 - _cPos.y) * 0.5 * H) + 'px';
+    });
+
     renderer.render(scene, camera);
   }
   animate();
