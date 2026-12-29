@@ -2,9 +2,9 @@
 import { createEphemeris } from './astro/ephemeris.js';
 import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
-import { CONSTELLATION_LINES } from './data/constellation-lines.js';
 import { loadStarCatalog } from './data/star-catalog.js';
 import { createBodySource } from './objects/body-source.js';
+import { createConstellationSource } from './objects/constellation-source.js';
 import { createObjectRegistry } from './objects/registry.js';
 import { createStarSource } from './objects/star-source.js';
 import { DEEP_TIER_FOV_DEG } from './render/mag-limit.js';
@@ -23,21 +23,38 @@ async function init() {
   const url = parseUrlState(window.location.search);
   const fromUrl = url.lat !== undefined && url.lon !== undefined;
   const now = Date.now();
+  const initialSettings = {
+    ...DEFAULT_SETTINGS,
+    ...(window.innerWidth <= 640 && url.settings.constellationNames === undefined
+      ? { constellationNames: false }
+      : null),
+    ...url.settings,
+  };
   const store = createStore({
     ...(fromUrl ? { lat: url.lat, lon: url.lon } : defaultObserver()),
     locationSource: fromUrl ? 'url' : 'default',
     time: { anchorUtcMs: now, anchorRealMs: now, rate: 1 },
     selection: null,
-    settings: Object.freeze({ ...DEFAULT_SETTINGS, ...url.settings }),
+    settings: Object.freeze(initialSettings),
   });
   const clock = createClock(store);
   if (url.utcMs !== undefined) clock.setUtc(url.utcMs, url.rate ?? 0);
   else if (url.rate !== undefined) clock.setRate(url.rate);
 
-  const catalog = await loadStarCatalog({ baseUrl: import.meta.env.BASE_URL });
+  const [catalog, figures] = await Promise.all([
+    loadStarCatalog({ baseUrl: import.meta.env.BASE_URL }),
+    fetch(`${import.meta.env.BASE_URL}data/constellations/figures.json`).then((r) => {
+      if (!r.ok) throw new Error(`Constellation figures request failed: ${r.status}`);
+      return r.json();
+    }),
+  ]);
   const catalogReadyMs = performance.now();
   const ephemeris = createEphemeris();
-  const objects = createObjectRegistry([createBodySource(ephemeris), createStarSource(catalog)]);
+  const objects = createObjectRegistry([
+    createBodySource(ephemeris),
+    createStarSource(catalog),
+    createConstellationSource(catalog, figures),
+  ]);
 
   // Shared, live object: consumers read it when they are about to animate.
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -52,7 +69,7 @@ async function init() {
     positionOf: objects.position,
     ephemeris,
     objects,
-    lines: CONSTELLATION_LINES,
+    figures,
     labelRoot: document.getElementById('sky-labels'),
     motion,
     onTap(x, y) {
@@ -67,6 +84,7 @@ async function init() {
   function tick() {
     const utc = clock.utcMs();
     const s = store.get();
+    view.setTimeRate?.(s.time.rate);
     // Update ephemeris before sky consumers so discs, eclipse light and moonlight stay in sync.
     const bodiesChanged = ephemeris.update(utc, s.lat, s.lon);
     if (sky.update(utc, s.lat, s.lon)) view.applySky(sky.state);
@@ -100,8 +118,31 @@ async function init() {
     return followOut;
   }
 
+  let frames = 0;
+  let boundariesPromise = null;
+  let boundariesLoaded = false;
+  function maybeLoadBoundaries() {
+    if (boundariesLoaded || boundariesPromise || !store.get().settings.boundaries) return;
+    boundariesPromise = fetch(`${import.meta.env.BASE_URL}data/constellations/boundaries.json`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Constellation boundaries request failed: ${r.status}`);
+        return r.json();
+      })
+      .then((data) => {
+        boundariesLoaded = true;
+        view.addBoundaries(data.edges);
+      })
+      .catch((err) => {
+        console.warn(err);
+        boundariesPromise = null; // allow retry if toggled on again
+      });
+  }
+
   // Subscribed before initUi, so saved preferences it applies reach the renderer.
-  store.subscribe(['settings'], (s) => view.applySettings(s.settings));
+  store.subscribe(['settings'], (s) => {
+    view.applySettings(s.settings);
+    if (frames >= 1) maybeLoadBoundaries();
+  });
   store.subscribe(['selection'], (s) => {
     view.setSelection(s.selection);
     if (!s.selection) {
@@ -171,12 +212,12 @@ async function init() {
 
   window.addEventListener('resize', view.resize);
 
-  let frames = 0;
   let firstFrameMs = 0;
   let markReady;
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
     installTestHook({ store, clock, sky, view, catalog, objects, ephemeris, ready, epochYears: () => epochYears });
+    if (store.get().settings.boundaries) maybeLoadBoundaries();
   }
 
   function frame(timestampMs) {
@@ -187,8 +228,14 @@ async function init() {
     view.render(timestampMs);
     if (frames < 2) {
       frames++;
-      if (frames === 1) firstFrameMs = performance.now();
-      else markReady({ catalogReadyMs, firstFrameMs });
+      if (frames === 1) {
+        firstFrameMs = performance.now();
+        maybeLoadBoundaries();
+      } else if (boundariesPromise && url.test) {
+        boundariesPromise.finally(() => markReady({ catalogReadyMs, firstFrameMs }));
+      } else {
+        markReady({ catalogReadyMs, firstFrameMs });
+      }
     }
   }
   requestAnimationFrame(frame);

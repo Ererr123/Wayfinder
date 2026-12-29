@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { buildTwilightCurve, sunTransmittance, twilightZenith } from '../astro/atmosphere.js';
 import { earthShadow, eclipseFactor, equivalentSunAlt, obscuration } from '../astro/eclipse.js';
-import { applyMat3, azAltToWorld } from '../astro/frames.js';
+import { b1875ToJ2000 } from '../astro/b1875.js';
+import { applyMat3, azAltToWorld, worldToAzAlt } from '../astro/frames.js';
 import { milkyWayFactor, moonLoss, moonSkyBrightness, moonZenithLuminance } from '../astro/moonlight.js';
 import { drawnMagLimit, milkyWayGain, nakedEyeLimit, nightLuminance, twilightLimitOffset } from '../astro/night-sky.js';
 import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
 import { createHorizon } from './horizon.js';
-import { createConstellationLines, createEquator } from './lines.js';
+import { ANCHORS } from './label-layout.js';
+import { createLabelLayer } from './labels.js';
+import { createBoundaries, createEquator, createFigures } from './lines.js';
 import { magLimit } from './mag-limit.js';
 import { createMilkyWay, milkyWayStrength } from './milky-way.js';
 import { createMoon } from './moon.js';
@@ -29,6 +32,57 @@ const ENLARGE_SEP_DEG = 5;
 const MIE_FOV_WIDE = 40;
 const MIE_FOV_NARROW = 3;
 const MIE_NARROW_SCALE = 0.25;
+const LABEL_RATE_LIMIT = 1000;
+const LABEL_INTERVAL_MS = 100;
+const LABEL_FADE_MS = 150;
+const HORIZON_LABEL_MARGIN_DEG = 1;
+
+function constellationFovFade(fovDeg) {
+  if (fovDeg >= 25) return 1;
+  if (fovDeg <= 12) return 0;
+  return (fovDeg - 12) / (25 - 12);
+}
+
+// Builds label entries for all constellation figures (Serpens has two parts) with sizeRank 0..9.
+function buildConstellationLabels(catalog, figureData, conSource) {
+  const entries = [];
+  const vA = [0, 0, 0];
+  const vB = [0, 0, 0];
+  const list = figureData.figures;
+  for (let i = 0; i < list.length; i++) {
+    const fig = list[i];
+    const partNames = conSource ? conSource.partNames(fig.con) : [];
+    const parts = fig.parts ?? [{ name: partNames[0] ?? fig.con, chains: fig.chains.map((_, ci) => ci) }];
+    for (let p = 0; p < parts.length; p++) {
+      let arcLen = 0;
+      const chainIndices = parts[p].chains;
+      for (let c = 0; c < chainIndices.length; c++) {
+        const stars = fig.chains[chainIndices[c]].stars;
+        for (let s = 0; s < stars.length - 1; s++) {
+          const ia = catalog.indexOfHip(stars[s]);
+          const ib = catalog.indexOfHip(stars[s + 1]);
+          if (ia < 0 || ib < 0) continue;
+          catalog.positionOf(ia, vA);
+          catalog.positionOf(ib, vB);
+          arcLen += angleBetween(vA, vB);
+        }
+      }
+      entries.push({
+        con: fig.con,
+        part: p,
+        text: partNames[p] ?? parts[p].name,
+        arcLen,
+        sizeRank: 0,
+      });
+    }
+  }
+  const ranked = entries.slice().sort((a, b) => b.arcLen - a.arcLen);
+  const denom = Math.max(1, ranked.length - 1);
+  for (let i = 0; i < ranked.length; i++) {
+    ranked[i].sizeRank = (i / denom) * 9;
+  }
+  return entries;
+}
 
 // Solar-filter Mie dimming: 1 at fov >= 40, down to 0.25 at fov <= 3, linear in ln(fov).
 function solarFilterMie(fovDeg) {
@@ -57,7 +111,7 @@ function setRotation(object, m) {
 }
 
 export function createSkyRenderer({
-  canvas, catalog, positionOf, ephemeris = null, objects = null, lines, labelRoot, motion, onTap,
+  canvas, catalog, positionOf, ephemeris = null, objects = null, figures: figureData, labelRoot, motion, onTap,
 }) {
   // The canvas only receives the final full-screen pass; the scene target does the MSAA.
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
@@ -83,8 +137,9 @@ export function createSkyRenderer({
   const maxPointSize = gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1];
   const dome = createSkyDome(skyView.texture, skyView.encoded, moonSkyView.texture, moonSkyView.encoded);
   const stars = createStarLayer(catalog.tiers, maxPointSize);
-  const figures = createConstellationLines(catalog, lines);
+  const figures = createFigures(catalog, figureData);
   const equator = createEquator();
+  let boundaries = null;
   const sun = createSun();
   const moon = createMoon();
   const planets = createPlanets(maxPointSize);
@@ -98,7 +153,10 @@ export function createSkyRenderer({
     return positionOf(selection, out);
   }
   const marker = createSelectionMarker(markerPositionOf);
-  const cardinals = createCardinals(labelRoot);
+  const labelLayer = createLabelLayer(labelRoot);
+  labelLayer.addSet(createCardinals());
+  const conSource = objects?.get('constellation') ?? null;
+  const conLabels = buildConstellationLabels(catalog, figureData, conSource);
 
   // J2000 data (including all Solar System bodies) rides eqjGroup; of-date data rides eqdGroup.
   const eqjGroup = new THREE.Object3D();
@@ -111,8 +169,16 @@ export function createSkyRenderer({
 
   let width = 1;
   let height = 1;
+  let pixelRatio = 1;
   let labelVersion = -1;
   let pointerType = 'mouse';
+  let highlightedCon = null;
+  let nightFade = 1;
+  let timeRate = 1;
+  let labelDirty = true;
+  let lastLabelUpdateMs = -Infinity;
+  let labelFadeMs = 0;
+  let lastFrameMs = null;
 
   const controller = createCameraController({
     canvas,
@@ -126,8 +192,12 @@ export function createSkyRenderer({
 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
+  const eqjToWorldView = new THREE.Matrix4();
   const eqjToWorld = new Float64Array(9);
   const world = [0, 0, 0];
+  const labelWorld = new Float64Array(3);
+  const labelAzAlt = new Float64Array(2);
+  const figRawScratch = [];
 
   function projectWorld(v, out) {
     scratch.set(v[0], v[1], v[2]).applyMatrix4(camera.matrixWorldInverse);
@@ -138,6 +208,19 @@ export function createSkyRenderer({
     out.onScreen = inFront && Math.abs(scratch.x) <= 1 && Math.abs(scratch.y) <= 1;
     return out;
   }
+
+  function projectEqj(v, out) {
+    scratch.set(v[0], v[1], v[2]).applyMatrix4(eqjToWorldView);
+    const inFront = scratch.z < 0;
+    scratch.applyMatrix4(camera.projectionMatrix);
+    out.x = (scratch.x + 1) * 0.5 * width;
+    out.y = (1 - scratch.y) * 0.5 * height;
+    out.onScreen = inFront && Math.abs(scratch.x) <= 1 && Math.abs(scratch.y) <= 1;
+    return out;
+  }
+
+  const labelProjector = { world: projectWorld, eqj: projectEqj, eqjToWorld };
+  const labelView = { width: 1, height: 1, pixelRatio: 1, fov: 70, profile: null, reducedMotion: false };
 
   // Wrapped star pick sets (reused without allocation per tap).
   const starPickSets = catalog.tiers.map((t) => ({
@@ -178,28 +261,66 @@ export function createSkyRenderer({
     width = window.innerWidth || 1;
     height = window.innerHeight || 1;
     const ratio = Math.min(window.devicePixelRatio || 1, 2);
+    pixelRatio = ratio;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height);
     post.resize(renderer.domElement.width, renderer.domElement.height, ratio);
     stars.setPixelRatio(ratio);
     planets.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
+    figures.setView(width, height, ratio);
+    boundaries?.setView(width, height, ratio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
     labelVersion = -1;
+    labelDirty = true;
     dirty = true;
   }
   resize();
+
+  if (conSource && conLabels.length > 0) {
+    labelLayer.addSet({
+      kind: 'constellation',
+      frame: 'eqj',
+      anchors: ANCHORS.CENTRE,
+      className: 'sky-label label-constellation',
+      count: conLabels.length,
+      text: (i) => conLabels[i].text,
+      priority: (i) => (conLabels[i].con === highlightedCon ? 60 : 40 - conLabels[i].sizeRank),
+      position(i, out) {
+        const entry = conLabels[i];
+        const pos = conSource.labelPoint(entry.con, entry.part, out);
+        if (!pos) return null;
+        // labels.js skips the horizon check when landscape is off (profile is null).
+        if (!labelView.profile) {
+          applyMat3(eqjToWorld, pos, labelWorld);
+          worldToAzAlt(labelWorld, labelAzAlt);
+          if (labelAzAlt[1] < HORIZON_LABEL_MARGIN_DEG) return null;
+        }
+        return pos;
+      },
+      weight(i, view) {
+        if (!showAnnotations || nightFade <= 0 || Math.abs(timeRate) > LABEL_RATE_LIMIT) return 0;
+        if (conLabels[i].con === highlightedCon) {
+          return settings.lines ? nightFade : 0;
+        }
+        if (!settings.constellationNames) return 0;
+        return 0.7 * constellationFovFade(view.fov) * nightFade;
+      },
+    });
+  }
 
   // material.visible carries the user's choice; object.visible stays with the twilight fade.
   function updateVisibility() {
     const guides = settings.lines && showAnnotations;
     figures.object.material.visible = guides;
     equator.object.material.visible = guides;
+    if (boundaries) boundaries.object.material.visible = settings.boundaries && showAnnotations;
     marker.object.material.visible = showAnnotations;
     labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
     stars.setVisible(settings.stars);
     milkyWay.setVisible(settings.milkyWay);
+    labelDirty = true;
   }
 
   function syncBodyVisuals() {
@@ -341,32 +462,65 @@ export function createSkyRenderer({
     dome.setSunLight(discColor, glareColor, halo);
 
     const fade = air ? THREE.MathUtils.clamp(1 + twilightLimitOffset(eqSunAlt) / 5, 0, 1) : 1;
+    if (fade !== nightFade) {
+      nightFade = fade;
+      labelDirty = true;
+    }
     figures.setNightFade(fade);
+    boundaries?.setNightFade(fade);
     equator.setNightFade(fade);
     dirty = true;
   }
 
+  function updateLabels(nowMs, dtMs, viewChanged) {
+    const still = Boolean(motion?.reduced || motion?.frozen);
+    const timeDue = timeRate !== 0 && nowMs - lastLabelUpdateMs >= LABEL_INTERVAL_MS;
+    const fading = !still && labelFadeMs > 0;
+    if (!viewChanged && !labelDirty && !timeDue && !fading) return;
+
+    const triggered = viewChanged || labelDirty || timeDue;
+    if (triggered && !still) labelFadeMs = LABEL_FADE_MS;
+    else if (fading) labelFadeMs = Math.max(0, labelFadeMs - dtMs);
+
+    labelDirty = false;
+    lastLabelUpdateMs = nowMs;
+
+    camera.updateMatrixWorld();
+    eqjToWorldView.multiplyMatrices(camera.matrixWorldInverse, eqjGroup.matrix);
+    labelView.width = width;
+    labelView.height = height;
+    labelView.pixelRatio = pixelRatio;
+    labelView.fov = camera.fov;
+    labelView.profile = horizon.profile;
+    labelView.reducedMotion = still;
+    // Continue on next frame if MAX_NEW_PER_FRAME deferred any visible labels (even when paused/frozen).
+    if (labelLayer.update(labelProjector, labelView, dtMs)) {
+      labelDirty = true;
+    }
+  }
+
   // Labels and disc sizes follow the view; star limits also follow the light, which changes
   // every frame while time runs, so labels are kept out of that path.
-  function refresh() {
+  function refresh(nowMs, dtMs) {
     const viewChanged = labelVersion !== controller.version;
-    if (!viewChanged && !dirty) return;
-    dirty = false;
-    labelVersion = controller.version;
-    if (viewChanged) cardinals.update(projectWorld);
-    sun.setView(camera.fov);
-    moon.setView(camera.fov);
-    dome.setMieScale(solarFilterMie(camera.fov) * (1 - lightInfo.obscuration));
-    milkyWay.setFov(camera.fov);
-    limitInput.fovLimit = magLimit(camera.fov);
-    limitInput.bortle = settings.bortle;
-    limitInput.sunAltDeg = eqSunAlt;
-    limitInput.cap = settings.magnitudeLimit;
-    limitInput.atmosphere = settings.atmosphere;
-    limitInput.moonDrop = settings.atmosphere ? lightInfo.moonDrop : 0;
-    limit = drawnMagLimit(limitInput);
-    stars.setLimits(limit, limitInput.fovLimit);
-    syncBodyVisuals();
+    if (viewChanged || dirty) {
+      dirty = false;
+      labelVersion = controller.version;
+      sun.setView(camera.fov);
+      moon.setView(camera.fov);
+      dome.setMieScale(solarFilterMie(camera.fov) * (1 - lightInfo.obscuration));
+      milkyWay.setFov(camera.fov);
+      limitInput.fovLimit = magLimit(camera.fov);
+      limitInput.bortle = settings.bortle;
+      limitInput.sunAltDeg = eqSunAlt;
+      limitInput.cap = settings.magnitudeLimit;
+      limitInput.atmosphere = settings.atmosphere;
+      limitInput.moonDrop = settings.atmosphere ? lightInfo.moonDrop : 0;
+      limit = drawnMagLimit(limitInput);
+      stars.setLimits(limit, limitInput.fovLimit);
+      syncBodyVisuals();
+    }
+    updateLabels(nowMs, dtMs, viewChanged);
   }
 
   function draw(target) {
@@ -379,13 +533,16 @@ export function createSkyRenderer({
   let milkyAt = null;
 
   function render(timestampMs) {
+    const nowMs = timestampMs ?? lastFrameMs ?? 0;
+    const dtMs = lastFrameMs === null ? 0 : Math.min(200, Math.max(0, nowMs - lastFrameMs));
+    lastFrameMs = nowMs;
     if (timestampMs !== undefined) {
       controller.update(timestampMs);
       stars.setTime((timestampMs / 1000) % 1000);
     }
     renderer.info.reset();
     passes = 0;
-    refresh();
+    refresh(nowMs, dtMs);
     const still = motion?.reduced || motion?.frozen;
     stars.setAir(settings.atmosphere, settings.atmosphere && settings.twinkle && !still);
     if (settings.atmosphere && skyView.update(sunAlt)) passes++;
@@ -417,6 +574,7 @@ export function createSkyRenderer({
       sunWorld[1] = sky.sunWorld[1];
       sunWorld[2] = sky.sunWorld[2];
       sunAlt = sky.sunAltDeg;
+      labelDirty = true;
       updateLight();
     },
 
@@ -435,6 +593,25 @@ export function createSkyRenderer({
       stars.moved();
       figures.moved();
       marker.moved();
+      labelDirty = true;
+    },
+
+    addBoundaries(edges) {
+      if (boundaries) return;
+      boundaries = createBoundaries(edges, b1875ToJ2000());
+      boundaries.setView(width, height, pixelRatio);
+      boundaries.setNightFade(nightFade);
+      boundaries.object.material.visible = settings.boundaries && showAnnotations;
+      eqjGroup.add(boundaries.object);
+    },
+
+    setTimeRate(rate) {
+      const wasHidden = Math.abs(timeRate) > LABEL_RATE_LIMIT;
+      const nowHidden = Math.abs(rate) > LABEL_RATE_LIMIT;
+      if (wasHidden !== nowHidden || (timeRate === 0) !== (rate === 0)) {
+        labelDirty = true;
+      }
+      timeRate = rate;
     },
 
     addTier(tier) {
@@ -461,7 +638,84 @@ export function createSkyRenderer({
     },
 
     setSelection(selection) {
-      marker.set(selection);
+      const source = selection ? objects?.get(selection.kind) : null;
+      marker.set(source?.marker === false ? null : selection);
+      const nextHighlight = source?.highlight === true ? selection.id : null;
+      if (nextHighlight !== highlightedCon) {
+        highlightedCon = nextHighlight;
+        figures.highlight(highlightedCon);
+        labelDirty = true;
+      }
+    },
+
+    labels() {
+      return labelLayer.boxes();
+    },
+
+    figure(con) {
+      camera.updateMatrixWorld();
+      eqjToClip
+        .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+        .multiply(eqjGroup.matrix);
+      const raw = figures.segmentsOf(con, figRawScratch);
+      const m = eqjToClip.elements;
+      const out = [];
+      for (let i = 0; i < raw.length; i++) {
+        const s = raw[i];
+        let ax = m[0] * s.ax + m[4] * s.ay + m[8] * s.az + m[12];
+        let ay = m[1] * s.ax + m[5] * s.ay + m[9] * s.az + m[13];
+        let aw = m[3] * s.ax + m[7] * s.ay + m[11] * s.az + m[15];
+        let bx = m[0] * s.bx + m[4] * s.by + m[8] * s.bz + m[12];
+        let by = m[1] * s.bx + m[5] * s.by + m[9] * s.bz + m[13];
+        let bw = m[3] * s.bx + m[7] * s.by + m[11] * s.bz + m[15];
+
+        const behindA = aw < 0.01;
+        const behindB = bw < 0.01;
+        if (behindA && behindB) continue;
+
+        let gA = s.gapA;
+        let gB = s.gapB;
+        if (behindA) {
+          const t = (0.01 - aw) / (bw - aw);
+          ax += (bx - ax) * t;
+          ay += (by - ay) * t;
+          aw = 0.01;
+          gA = 0;
+        } else if (behindB) {
+          const t = (0.01 - bw) / (aw - bw);
+          bx += (ax - bx) * t;
+          by += (ay - by) * t;
+          bw = 0.01;
+          gB = 0;
+        }
+
+        const pAx = ((ax / aw) * 0.5 + 0.5) * width;
+        const pAy = (0.5 - (ay / aw) * 0.5) * height;
+        const pBx = ((bx / bw) * 0.5 + 0.5) * width;
+        const pBy = (0.5 - (by / bw) * 0.5) * height;
+        const dx = pBx - pAx;
+        const dy = pBy - pAy;
+        const segLen = Math.hypot(dx, dy);
+        if (segLen < 1e-4) continue;
+        const maxGap = 0.3 * segLen;
+        gA = Math.min(gA, maxGap);
+        gB = Math.min(gB, maxGap);
+        if (segLen - gA - gB <= 0) continue;
+        const ux = dx / segLen;
+        const uy = dy / segLen;
+        out.push({
+          x1: pAx + ux * gA,
+          y1: pAy + uy * gA,
+          x2: pBx - ux * gB,
+          y2: pBy - uy * gB,
+          gapA: gA,
+          gapB: gB,
+          secondary: s.secondary,
+          starA: s.starA,
+          starB: s.starB,
+        });
+      }
+      return out;
     },
 
     // The selection ({ kind, id }) under a point, or null.
@@ -470,7 +724,7 @@ export function createSkyRenderer({
       eqjToClip
         .multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
         .multiply(eqjGroup.matrix);
-      refresh(); // a tap can follow a zoom before the next frame has updated the limit
+      refresh(lastFrameMs ?? 0, 0); // a tap can follow a zoom before the next frame has updated the limit
 
       activePickSets.length = 0;
       if (settings.stars) {

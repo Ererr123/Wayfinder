@@ -9,6 +9,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   landscape: true,
   lines: true,
   constellationNames: true,
+  boundaries: false,
   equator: false,
   twinkle: true,
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap

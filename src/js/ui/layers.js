@@ -6,6 +6,8 @@ export const LAYERS = [
   { key: 'atmosphere', label: 'Atmosphere' },
   { key: 'landscape', label: 'Landscape' },
   { key: 'lines', label: 'Constellation lines' },
+  { key: 'constellationNames', label: 'Constellation names' },
+  { key: 'boundaries', label: 'Constellation boundaries' },
   { key: 'twinkle', label: 'Twinkling' },
   { key: 'milkyWay', label: 'Milky Way' },
   { key: 'bloom', label: 'Bloom' },

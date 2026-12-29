@@ -71,6 +71,12 @@ Each completed milestone commit is appended by `release` below.
 - Tests: `npm test` 380/380 passed; `npm run build` passed (307 ms); desktop Playwright M5 suite 12/12 passed (0 errors, `sceneCalls: 9`, crescent bright-limb PA `1.31°`/`1.45°`, Mare Crisium `0.798`, Dallas 2024 eclipse obscuration `1.0`, lunar eclipse umbra `r/g=1.77`, enlarge `4.00×`).
 - Known minor items: Pluto stays hidden until selected; `7b` uses a fixed-luminance cross-fade step; mobile test #8 expectation was updated.
 
+### M7a + M7b: 88 constellations, boundaries & label layer (done)
+- Replaced the hardcoded constellation lines and provider with all 88 IAU constellation figures (`figures.json`, `constellation-source.js`), proper-motion endpoint updates across Year 1–3000 (max err `0.00028 px`), highlight on selection/search (`"Orion"`, `"Ori"`, `"Great Bear"` rank #1), and lazy-loaded subtly dashed IAU boundaries (`boundaries.json`, `+1` draw call, default off).
+- Added collision-free sky label layer (`label-layout.js`, `labels.js`) covering constellation names (including both Serpens halves; default off on phones <=640 px) and compass cardinals with horizon culling and deferred creation across frames.
+- Reviewer fixes applied: deferred label creation continues across frames when paused/frozen/reduced-motion, mathematical horizon fallback, `dispose()`, duplicate inspector notice/row removed, and dead `.cardinal` CSS cleaned.
+- Tests: `npm test` 379/379 passed; `npm run build` passed (294 ms); `m7a-constellations.spec.js` passed (zero label overlaps across 24 desktop+mobile views, Orion gaps `[4.00, 8.78] px`, Year 1 & Year 3000 max err `0.00028 px`).
+
 ### Helium offload
 
 - Cross-model review of the M3a shaders: approved. One minor point (Sun sprite size at extreme zoom) is assigned to M5.

@@ -1,29 +1,28 @@
 import { azAltToWorld } from '../astro/frames.js';
+import { ANCHORS } from './label-layout.js';
 
 const POINTS = [['N', 0], ['E', 90], ['S', 180], ['W', 270]];
+const DATA_ATTRS = POINTS.map(([dir]) => ({ dir }));
+const WORLD_VECTORS = POINTS.map(([, az]) => azAltToWorld(az, 0, new Float64Array(3)));
 
-export function createCardinals(labelRoot) {
-  const labels = POINTS.map(([dir, az]) => {
-    const el = document.createElement('div');
-    el.className = 'cardinal';
-    el.dataset.dir = dir;
-    el.textContent = dir;
-    labelRoot.appendChild(el);
-    return { el, world: azAltToWorld(az, 0, [0, 0, 0]) };
-  });
-  const screen = { x: 0, y: 0, onScreen: false };
-
+// Label-set descriptor for N, E, S, W on the horizon, compatible with createLabelLayer.
+export function createCardinals() {
   return {
-    // Called only when the view or viewport changes, so idle frames never touch the DOM.
-    update(projectWorld) {
-      for (let i = 0; i < labels.length; i++) {
-        const { el, world } = labels[i];
-        projectWorld(world, screen);
-        el.style.display = screen.onScreen ? '' : 'none';
-        if (!screen.onScreen) continue;
-        el.style.left = `${screen.x}px`;
-        el.style.top = `${screen.y}px`;
-      }
+    kind: 'cardinal',
+    frame: 'world',
+    priority: 100,
+    anchors: ANCHORS.CENTRE,
+    count: POINTS.length,
+    className: 'cardinal',
+    text: (i) => POINTS[i][0],
+    dataAttr: (i) => DATA_ATTRS[i],
+    position(i, out) {
+      const v = WORLD_VECTORS[i];
+      out[0] = v[0];
+      out[1] = v[1];
+      out[2] = v[2];
+      return out;
     },
+    weight: () => 1,
   };
 }

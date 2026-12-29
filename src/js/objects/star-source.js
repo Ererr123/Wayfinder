@@ -5,7 +5,8 @@ import { fuzzyScore } from '../data/fuzzy.js';
 
 const CATALOG_NUMBER = /^(hip|hd) ?0*[1-9]\d*$/;
 const TOKEN = /^(hip|hyg)(0|[1-9]\d{0,8})$/;
-const RANK_STEP = 0.01;
+const MATCH_BASE = [1.0, 0.9, 0.78, 0.6]; // exact, prefix, word, substring — keeps exact codes like "Ori" above "β Ori"
+const RANK_STEP = 0.005;
 const FUZZY_CAP = 0.7;
 
 export function createStarSource(catalog) {
@@ -25,7 +26,10 @@ export function createStarSource(catalog) {
   };
 
   function find(query, limit) {
-    const hits = catalog.search(query, limit).map((h, rank) => toHit(h.index, h.label, 1 - rank * RANK_STEP));
+    const hits = catalog.search(query, limit).map((h, rank) => {
+      const base = MATCH_BASE[h.matchRank] ?? 1.0;
+      return toHit(h.index, h.label, base - rank * RANK_STEP);
+    });
     const q = normalize(query);
     if (hits.length >= limit || CATALOG_NUMBER.test(q)) return hits;
 

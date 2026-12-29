@@ -1,6 +1,5 @@
 // The palette's sources. M5 to M7 add to this list; the palette itself does not change.
 import { normalize } from '../data/designation.js';
-import { createConstellationProvider } from './constellation-provider.js';
 import { matchScore } from './match.js';
 
 // choose(selection) selects an object and turns the view to it.
@@ -46,10 +45,9 @@ function createCommandProvider(commands) {
   };
 }
 
-export function createProviders({ objects, catalog, choose, aim, commands }) {
+export function createProviders({ objects, choose, commands }) {
   return [
     createObjectProvider({ objects, choose }),
-    createConstellationProvider({ catalog, aim }),
     createCommandProvider(commands),
   ];
 }

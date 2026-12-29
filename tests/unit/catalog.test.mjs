@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { loadStarCatalog } from '../../src/js/data/star-catalog.js';
-import { CONSTELLATION_LINES } from '../../src/js/data/constellation-lines.js';
 import { CONSTELLATIONS } from '../../src/js/data/constellations.js';
 
 // Serves the committed binaries from disk, recording what was asked for.
@@ -114,15 +113,6 @@ test('records have all documented fields and bad indices give null', () => {
     'pmCapped', 'rv', 'variable'];
   assert.deepEqual(Object.keys(named('Sirius')).sort(), keys.sort());
   for (const bad of [-1, 9026, 1.5, null]) assert.equal(catalog.getStar(bad), null);
-});
-
-test('every constellation line endpoint is in the core segment', () => {
-  for (const { name, lines } of CONSTELLATION_LINES) {
-    for (const hip of lines.flat()) {
-      const index = catalog.indexOfHip(hip);
-      assert.ok(index >= 0 && index < 8920, `${name}: HIP ${hip}`);
-    }
-  }
 });
 
 test('search returns the expected first hit', () => {

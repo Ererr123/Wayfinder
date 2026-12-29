@@ -43,10 +43,24 @@ html, body {
 }
 
 .cardinal {
-  position: fixed;
-  transform: translate(-50%, -50%);
   font-size: 11px;
   color: var(--ink-muted);
+}
+
+.sky-label {
+  position: fixed;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+.label-constellation {
+  font-size: 12px;
+  color: var(--ink-muted);
+  opacity: 0.7;
+  letter-spacing: 0.01em;
 }
 
 #fatal {

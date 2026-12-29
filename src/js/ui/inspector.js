@@ -162,16 +162,17 @@ export function initInspector({
     also.hidden = info.title.also.length === 0;
     const shared = sharedRows(source, selection.id);
     currentAltitude = shared.altitude;
-    const below = shared.altitude !== null && shared.altitude < 0;
+    const below = info.events !== null && shared.altitude !== null && shared.altitude < 0;
     const text = [below ? 'Below the horizon' : null, info.notice].filter(Boolean).join('. ');
     setText(notice, text);
     notice.hidden = !text;
     syncZoom();
 
     const [constellation, ...rest] = shared.rows;
-    fill(object, [...(constellation ? [constellation] : []),
+    const showConstellation = constellation && info.events !== null;
+    fill(object, [...(showConstellation ? [constellation] : []),
       ...info.rows.map((r) => [r.label, formatRow(r, instant)])]);
-    fill(position, rest);
+    fill(position, info.events === null ? [] : rest);
     setText(events.head, `Rise and set, ${modes.label(timeMode, clock.utcMs())}`);
     fill(events, eventRows(info.events));
     footer.hidden = events.node.hidden;

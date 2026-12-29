@@ -148,9 +148,9 @@ export async function loadStarCatalog({ baseUrl, fetchFn = fetch }) {
     };
   }
 
-  function toHit({ index, mag }) {
+  function toHit({ index, mag, matchRank = 0 }) {
     const part = partOf(index);
-    return { index, mag, label: designation(namesOf(part, index - part.tier.offset)) };
+    return { index, mag, matchRank, label: designation(namesOf(part, index - part.tier.offset)) };
   }
 
   // "hip n" / "hd n" scan the integer columns of every loaded tier.

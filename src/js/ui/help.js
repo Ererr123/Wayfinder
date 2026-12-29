@@ -3,7 +3,14 @@ import { CREDITS } from '../data/credits.js';
 import { el } from './dom.js';
 
 // Only what the app uses today. A milestone that ships a source adds its `use` here.
-const SHOWN = ['Stars', 'Sun, Moon and planet positions', 'Moon feature positions', '3D rendering', 'Place search'];
+const SHOWN = [
+  'Stars',
+  'Constellation figures and boundaries',
+  'Sun, Moon and planet positions',
+  'Moon feature positions',
+  '3D rendering',
+  'Place search',
+];
 const KEY_NAMES = {
   ' ': 'Space', 'ctrl+k': 'Ctrl+K', 'meta+k': 'Cmd+K', Escape: 'Esc',
   ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',

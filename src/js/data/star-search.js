@@ -23,7 +23,7 @@ export function createStarSearch(entries) {
       for (const entry of sorted) {
         let best = NONE;
         for (const key of entry.keys) best = Math.min(best, rank(key, q));
-        if (best !== NONE) buckets[best].push(entry);
+        if (best !== NONE) buckets[best].push({ ...entry, matchRank: best });
       }
       return buckets.flat().slice(0, limit);
     },

@@ -110,6 +110,8 @@ export function installTestHook({ store, clock, sky, view, catalog, objects, eph
       return hit && objects.get(hit.kind).title(hit.id).name;
     },
     luminance: () => view.luminance(),
+    labels: () => view.labels(),
+    figure: (con) => view.figure(con),
     timing: () => timing && { ...timing },
   });
 }

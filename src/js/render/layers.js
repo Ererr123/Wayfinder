@@ -4,6 +4,7 @@ export const LAYERS = Object.freeze({
   SKY: 0,
   MILKY_WAY: 10,
   GRID: 20,
+  BOUNDARIES: 25,
   LINES: 30,
   STARS: 40,
   DEEP_SKY: 50,
