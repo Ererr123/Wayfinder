@@ -8,6 +8,7 @@ export const LAYERS = [
   { key: 'lines', label: 'Constellation lines' },
   { key: 'constellationNames', label: 'Constellation names' },
   { key: 'boundaries', label: 'Constellation boundaries' },
+  { key: 'objectNames', label: 'Object names' },
   { key: 'deepSky', label: 'Deep-sky objects' },
   { key: 'deepSkyOutlines', label: 'Deep-sky outlines' },
   { key: 'meteors', label: 'Meteor showers' },
@@ -15,6 +16,15 @@ export const LAYERS = [
   { key: 'milkyWay', label: 'Milky Way' },
   { key: 'bloom', label: 'Bloom' },
   { key: 'enlargeBodies', label: 'Enlarge Moon and planets' },
+];
+
+export const GRID_LAYERS = [
+  { key: 'equator', label: 'Celestial equator' },
+  { key: 'ecliptic', label: 'Ecliptic' },
+  { key: 'meridian', label: 'Meridian' },
+  { key: 'gridEquatorial', label: 'Equatorial grid' },
+  { key: 'gridHorizontal', label: 'Horizontal grid' },
+  { key: 'gridGalactic', label: 'Galactic grid' },
 ];
 
 export function initLayers({ root, opener, store, overlays }) {
@@ -49,6 +59,8 @@ export function initLayers({ root, opener, store, overlays }) {
     id: 'layers', class: 'surface popover', role: 'dialog', 'aria-label': 'Layers',
   },
   LAYERS.map(({ key, label }) => check(key, label)),
+  el('h3', { class: 'layer-heading' }, 'Lines and grids'),
+  GRID_LAYERS.map(({ key, label }) => check(key, label)),
   el('div', { class: 'slider' },
     el('label', { for: 'layer-bortle' }, 'Light pollution (Bortle)'), bortleText, bortle),
   el('div', { class: 'slider' },

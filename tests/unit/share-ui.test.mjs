@@ -53,7 +53,7 @@ test('layers read as names, not keys', () => {
   assert.match(text, /^Atmosphere, Stars, Milky Way, Bloom, Landscape, Constellation lines, /);
   assert.match(text, /Light pollution class 5, faintest magnitude 6\.0\.$/);
   assert.equal(layersText({ gridGalactic: true, bortle: 3, magnitudeLimit: null }),
-    'Grid galactic. Light pollution class 3, faintest magnitude automatic.');
+    'Galactic grid. Light pollution class 3, faintest magnitude automatic.');
 });
 
 test('a page opened from disk has no address', () => {

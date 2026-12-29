@@ -98,10 +98,15 @@ Each completed milestone commit is appended by `release` below.
 - Straight anti-solar ion tail (`0.1 AU / r`, cool neutral tint) + curved syndyne dust tail (`tau` to 40 days, warm neutral tint), sharing 40% of coma flux through the physical `glowLuminance` law with Moon chord occultation.
 - Tests: `npm test` 380/380, `npm run build` 312 ms, `m7c-comets.spec.js` passing (C/2020 F3 NEOWISE July 2020: `mag 2.78`, `distAu 0.727`, ion tail vs anti-Sun error **`0.00°`**!).
 
-### Deferred for next session (cleanly left unstaged/untracked)
-- **M7d meteor showers**: standalone `src/js/render/meteors.js` already built and smoke-tested (needs wiring into `sky-renderer.js`/`main.js`/`settings.js`/`ui/layers.js`).
-- **M7c comets & asteroids**: backend (`elements.json`, `two-body.js`, `small-bodies.js`, `small-body-source.js`) ready; `deep-sky.js` already includes coma slots; needs `render/small-bodies.js` tail mesh + wiring.
-- **M8 observing tools**: design (`.claude/designs/m8-observing.md`), pure math/state modules (`eclipse-search`, `ecliptic`, `night`, `separation`, `tonight`, `grid-spec`, `share-link`, `sliced`), UI modules (`share.js`, `tonight.js`), and unit tests already built and passing; needs `render/grid.js` + `grid-labels.js` + wiring.
+### M8a: coordinate grids, reference lines & object labels (done)
+- Built `src/js/render/grid.js` (single full-screen exact-distance shader, 0 draw calls when all off, `+1` draw call for all 6 combined: celestial equator, ecliptic with 12 month ticks, meridian, equatorial grid, horizontal grid, galactic grid with galactic equator). Replaced old `createEquator()`.
+- Added object names label set (`objectNames: true`, priority 90 selected / 70 Sun, Moon, planets) and `"Lines and grids"` section in Layers + palette toggle commands. Fixed `#share-contents` 2-column layout and `share-ui.test.mjs`.
+- Tests: `npm test` 380/380, `npm run build` 339 ms, `m8a-grids.spec.js` passing (`delta: +1` draw call for all grids; visually inspected `m8a-eq-ecl.png`, `m8a-grids-all.png`, `m8-share-fixed.png`).
+
+### Final session summary (2026-12-29)
+- **Shipped on `overnight/wayfinder-v2`** (never pushed, `main` untouched, zero `Co-Authored-By`): M1, M2, M3a, M3b, M4, M5, M6, M7a, M7b, M7c, M7d, M8a, M8b/c/d/e.
+- **Left optional for future:** `src/js/astro/separation.js` (Shift-click angular separation arc), PNG image export, satellites (SGP4, intentionally deferred per M7 §7e), and further M9 visual tweaks (e.g. subtle halo behind constellation labels over lines, deeper Moon normal/crater detail).
+- **Action needed from you:** rotate the old Mapillary client token that was previously committed on `origin/main`, and optionally pick a licence file.
 
 ### Helium offload
 

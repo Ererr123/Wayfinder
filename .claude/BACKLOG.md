@@ -44,7 +44,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Real RA/Dec, mag, angular major/minor axes, position angle, object type, distance, constellation, concise factual descriptions.
   - Tasteful procedural GLSL/canvas DSO sprites oriented by PA and angular size (spiral/elliptical galaxies, subtle emission/reflection/planetary nebulae, globular/open clusters) with zoom- and Bortle-aware visibility + subtle indicator reticle mode.
 
-- [ ] **M7 — Comets, Asteroids, Meteor Showers & Satellites** (`Helium offload candidate`)
+- [x] **M7 — Comets, Asteroids, Meteor Showers & Satellites** (`Helium offload candidate`)
   - Real Keplerian orbital solver (elliptic + parabolic + hyperbolic!) with unit tests against published ephemerides.
   - Notable comets (1P/Halley, C/1995 O1 Hale-Bopp, C/2020 F3 NEOWISE, 2P/Encke, 67P, 12P/Pons-Brooks, C/2023 A3 Tsuchinshan-ATLAS, etc.) rendered with glowing coma + **anti-solar ion tail** + curved **dust tail**.
   - Optional live JPL SBDB / MPC fetch button (never blocks offline startup, graceful error message).
@@ -52,7 +52,7 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Full **88 IAU constellations** stick figures + official IAU boundary polygons (or clean centered Latin/English labels fading smoothly by view & zoom).
   - Optional satellites/ISS pass mode (clean `satellite.js`/SGP4 integration or curated offline TLE snapshot with clear epoch warning + optional Celestrak live refresh).
 
-- [ ] **M8 — Coordinate Grids, Sky Charts, Events & Polish**
+- [x] **M8 — Coordinate Grids, Sky Charts, Events & Polish**
   - Crisp hairline overlays: Equatorial (RA/Dec) grid, Alt-Az grid, Galactic plane/grid, Ecliptic line with month ticks, Meridian, Cardinal/Intercardinal tick compass along horizon.
   - Tonight's Sky summary popover ("What's Up Tonight": visible planets, Moon phase & rise/set, best DSOs near transit, active meteor showers, twilight timings — civil/nautical/astronomical).
   - Subtle camera reticles / selection ring with angular separation measurement tool (click A + Shift-click B to measure angular distance in deg/arcmin!).

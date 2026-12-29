@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildTwilightCurve, sunTransmittance, twilightZenith } from '../astro/atmosphere.js';
 import { earthShadow, eclipseFactor, equivalentSunAlt, obscuration } from '../astro/eclipse.js';
+import { eclipticPole, monthLongitudes } from '../astro/ecliptic.js';
 import { extinctionMag } from '../astro/extinction.js';
 import { b1875ToJ2000 } from '../astro/b1875.js';
 import { applyMat3, azAltToWorld, worldToAzAlt } from '../astro/frames.js';
@@ -12,10 +13,12 @@ import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
 import { createDeepSky } from './deep-sky.js';
+import { lmtFields } from '../astro/time.js';
+import { createGrid } from './grid.js';
 import { createHorizon } from './horizon.js';
 import { ANCHORS } from './label-layout.js';
 import { createLabelLayer } from './labels.js';
-import { createBoundaries, createEquator, createFigures } from './lines.js';
+import { createBoundaries, createFigures } from './lines.js';
 import { magLimit } from './mag-limit.js';
 import { createMeteors } from './meteors.js';
 import { createMilkyWay, milkyWayStrength } from './milky-way.js';
@@ -149,7 +152,19 @@ export function createSkyRenderer({
   const dome = createSkyDome(skyView.texture, skyView.encoded, moonSkyView.texture, moonSkyView.encoded);
   const stars = createStarLayer(catalog.tiers, maxPointSize);
   const figures = createFigures(catalog, figureData);
-  const equator = createEquator();
+  const grid = createGrid();
+  const eclPoleTmp = new Float64Array(3);
+  const monthLonTmp = new Float64Array(12);
+  let lastMonthYear = NaN;
+  let lastMonthLonOff = NaN;
+  const eqdToWorld = new Float64Array(9);
+  const camRight = new THREE.Vector3();
+  const camUp = new THREE.Vector3();
+  const camFwd = new THREE.Vector3();
+  const camRightArr = [1, 0, 0];
+  const camUpArr = [0, 1, 0];
+  const camFwdArr = [0, 0, -1];
+  let selectedSelection = null;
   let boundaries = null;
   let deepSky = null;
   let smallBodyView = null;
@@ -222,8 +237,7 @@ export function createSkyRenderer({
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
   eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, sun.object, moon.object, planets.points, planets.discs, marker.object);
-  eqdGroup.add(equator.object);
-  scene.add(dome.object, eqjGroup, eqdGroup, meteors.object, horizon.object);
+  scene.add(dome.object, eqjGroup, eqdGroup, grid.object, meteors.object, horizon.object);
 
   let width = 1;
   let height = 1;
@@ -415,10 +429,64 @@ export function createSkyRenderer({
   }
 
   // material.visible carries the user's choice; object.visible stays with the twilight fade.
+  // Object names label set: selected object (priority 90) + visible bodies (priority 70).
+  const bodyList = ephemeris?.bodies ?? [];
+  let objSelTitle = '';
+  let objSelVer = 0;
+  if (objects) {
+    labelLayer.addSet({
+      kind: 'selected',
+      frame: 'eqj',
+      anchors: ANCHORS.BESIDE,
+      className: 'sky-label label-object',
+      count: 1,
+      text: () => objSelTitle,
+      version: () => objSelVer,
+      priority: 90,
+      position(i, out) {
+        if (!selectedSelection || selectedSelection.kind === 'constellation') return null;
+        return markerPositionOf(selectedSelection, out);
+      },
+      weight() {
+        return showAnnotations && selectedSelection && selectedSelection.kind !== 'constellation' && objSelTitle ? 1 : 0;
+      },
+    });
+  }
+  if (bodyList.length > 0) {
+    labelLayer.addSet({
+      kind: 'body',
+      frame: 'eqj',
+      anchors: ANCHORS.BESIDE,
+      className: 'sky-label label-object',
+      count: bodyList.length,
+      text: (i) => bodyList[i].name,
+      priority: 70,
+      position(i, out) {
+        const b = bodyList[i];
+        if (b.distAu <= 0 || b.hidden) return null;
+        if (enlargeActive && planets.drawnPosition(b.id, out)) return out;
+        out[0] = b.pos[0];
+        out[1] = b.pos[1];
+        out[2] = b.pos[2];
+        return out;
+      },
+      weight(i, view) {
+        if (!showAnnotations || !settings.objectNames) return 0;
+        const b = bodyList[i];
+        if (b.distAu <= 0 || b.hidden) return 0;
+        if (selectedSelection?.kind === 'body' && selectedSelection.id === b.id) return 0;
+        if (b.parent === 'jupiter' && view.fov >= 1) return 0;
+        if (b.id !== 'sun' && b.id !== 'moon' && b.mag > limit) return 0;
+        return 1;
+      },
+    });
+  }
+
   function updateVisibility() {
     const guides = settings.lines && showAnnotations;
     figures.object.material.visible = guides;
-    equator.object.material.visible = guides;
+    grid.setLines(settings);
+    grid.setVisible(showAnnotations);
     if (boundaries) boundaries.object.material.visible = settings.boundaries && showAnnotations;
     marker.object.material.visible = showAnnotations;
     labelRoot.style.visibility = showAnnotations ? '' : 'hidden';
@@ -636,7 +704,7 @@ export function createSkyRenderer({
     }
     figures.setNightFade(fade);
     boundaries?.setNightFade(fade);
-    equator.setNightFade(fade);
+    grid.setDaylight(air ? smoothstep01(-12, 0, eqSunAlt) : 0);
     dirty = true;
   }
 
@@ -688,6 +756,15 @@ export function createSkyRenderer({
       stars.setLimits(limit, limitInput.fovLimit);
       deepSky?.setView(camera.fov, height, limitInput.fovLimit, limit);
       smallBodyView?.setLimits(limit, limitInput.fovLimit);
+      camera.updateMatrixWorld();
+      camera.matrixWorld.extractBasis(camRight, camUp, camFwd);
+      camRightArr[0] = camRight.x; camRightArr[1] = camRight.y; camRightArr[2] = camRight.z;
+      camUpArr[0] = camUp.x; camUpArr[1] = camUp.y; camUpArr[2] = camUp.z;
+      // Camera looks along -Z in Three.js, so forward = -camFwd.
+      camFwdArr[0] = -camFwd.x; camFwdArr[1] = -camFwd.y; camFwdArr[2] = -camFwd.z;
+      const tanY = Math.tan((camera.fov * 0.5) * (Math.PI / 180));
+      const tanX = tanY * (width / Math.max(1, height));
+      grid.setView(camRightArr, camUpArr, camFwdArr, tanX, tanY, width * pixelRatio, height * pixelRatio, camera.fov, pixelRatio);
       syncBodyVisuals();
     }
     updateLabels(nowMs, dtMs, viewChanged);
@@ -754,6 +831,16 @@ export function createSkyRenderer({
       setRotation(eqjGroup, sky.eqjToWorld);
       setRotation(eqdGroup, sky.eqdToWorld);
       eqjToWorld.set(sky.eqjToWorld);
+      eqdToWorld.set(sky.eqdToWorld);
+      const lmtYear = lmtFields(sky.utcMs, sky.lonDeg).year;
+      const lonOff = Math.round(sky.lonDeg * 4);
+      if (lmtYear !== lastMonthYear || lonOff !== lastMonthLonOff) {
+        lastMonthYear = lmtYear;
+        lastMonthLonOff = lonOff;
+        monthLongitudes(lmtYear, sky.lonDeg, monthLonTmp);
+      }
+      eclipticPole(sky.utcMs, eclPoleTmp);
+      grid.setSky(eqdToWorld, eqjToWorld, eclPoleTmp, monthLonTmp);
       sunWorld[0] = sky.sunWorld[0];
       sunWorld[1] = sky.sunWorld[1];
       sunWorld[2] = sky.sunWorld[2];
@@ -870,14 +957,20 @@ export function createSkyRenderer({
     },
 
     setSelection(selection) {
+      selectedSelection = selection;
       const source = selection ? objects?.get(selection.kind) : null;
+      const nextTitle = source?.title?.(selection.id)?.name ?? '';
+      if (nextTitle !== objSelTitle) {
+        objSelTitle = nextTitle;
+        objSelVer++;
+      }
       marker.set(source?.marker === false ? null : selection);
       const nextHighlight = source?.highlight === true ? selection.id : null;
       if (nextHighlight !== highlightedCon) {
         highlightedCon = nextHighlight;
         figures.highlight(highlightedCon);
-        labelDirty = true;
       }
+      labelDirty = true;
       selectedDsoId = selection?.kind === 'dso' ? selection.id : null;
       deepSky?.setSelected(selectedDsoId);
     },

@@ -238,6 +238,12 @@ export function initUi(ctx) {
     return [
       onOff('nightVision', 'night vision'),
       onOff('lines', 'constellation lines'),
+      onOff('equator', 'celestial equator'),
+      onOff('ecliptic', 'ecliptic'),
+      onOff('meridian', 'meridian'),
+      onOff('gridEquatorial', 'equatorial grid'),
+      onOff('gridHorizontal', 'horizontal grid'),
+      onOff('gridGalactic', 'galactic grid'),
       onOff('atmosphere', 'atmosphere'),
       onOff('landscape', 'landscape'),
       { id: 'now', label: 'Go to now', run: timeBar.goNow },

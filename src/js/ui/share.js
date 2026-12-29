@@ -4,12 +4,13 @@ import { createSkyModel } from '../astro/sky-model.js';
 import { lmtFields } from '../astro/time.js';
 import { buildLink, recentre } from '../state/share-link.js';
 import { el, setText } from './dom.js';
-import { LAYERS } from './layers.js';
+import { GRID_LAYERS, LAYERS } from './layers.js';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
   'September', 'October', 'November', 'December'];
 const LAYER_NAMES = new Map([
   ...LAYERS.map(({ key, label }) => [key, label]),
+  ...GRID_LAYERS.map(({ key, label }) => [key, label]),
   ['stars', 'Stars'],
   ['nightVision', 'Night vision'],
 ]);
