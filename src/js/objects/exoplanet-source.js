@@ -6,6 +6,8 @@ import { normalize } from '../data/designation.js';
 import { fuzzyScore } from '../data/fuzzy.js';
 import { getExoplanetHosts, isExoplanetCatalogLoaded, loadExoplanetCatalog } from '../data/systems.js';
 
+const CATALOG_NUMBER = /^(hip|hd) ?0*[1-9]\d*$/;
+
 export function createExoplanetSource(baseUrl = '/') {
   const byName = new Map();
   const vecCache = new Map();
@@ -60,7 +62,7 @@ export function createExoplanetSource(baseUrl = '/') {
         if (c === q) s = 1;
         else if (c.startsWith(q)) s = 0.90;
         else if (c.includes(q) && q.length >= 4) s = 0.78;
-        else if (q.length >= 5) {
+        else if (q.length >= 5 && !CATALOG_NUMBER.test(q)) { // a similar number is another star
           const fz = fuzzyScore(q, c);
           if (fz !== null && fz >= 0.72) s = 0.65 * fz;
         }

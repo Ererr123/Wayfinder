@@ -821,6 +821,7 @@ button.tn-entry:hover { background: var(--hover); }
   #time-message { bottom: 68px; }
   .sheet #time-message { position: static; transform: none; margin: 6px auto 0; }
   #info-zoom { padding: 0 14px; }
+  #info-actions button { min-height: 44px; min-width: 44px; padding: 0 14px; }
   #ui[data-inspector] #enlarge-note { display: none; }
 
   /* Above the time bar, and short enough that the selected star shows over it */
