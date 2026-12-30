@@ -295,17 +295,35 @@ export function initUi(ctx) {
     },
     onClearFocus: () => view.clearInspect3dFocus?.(),
     onOpenNeighborStar: (starIndex) => {
-      const curParams = inspectHistory.length ? null : view.isInspect3dOpen?.();
-      const prevTitle = document.getElementById('inspect-title')?.textContent?.trim() || null;
-      const curSel = store.get().selection;
-      if (curSel && (curParams || inspectHistory.length >= 0)) {
-        inspectHistory.push({ selection: curSel, title: prevTitle });
-      }
+      pushInspectHistory();
       enterInspect3d({ kind: 'star', id: starIndex }, true);
     },
+    onDrillDown: (info) => drillIntoInfo(info),
   });
   view.setInspect3dFocusCallback?.((info) => inspectHud.showFocusInfo(info));
   view.setInspect3dLabelsCallback?.((items) => inspectHud.updateLabels(items));
+  view.setInspect3dDrillCallback?.((info) => drillIntoInfo(info));
+
+  let activeInspectSelection = null;
+  let activeInspectTitle = null;
+
+  function pushInspectHistory() {
+    const curSel = activeInspectSelection ?? store.get().selection;
+    if (curSel) {
+      inspectHistory.push({ selection: curSel, title: activeInspectTitle });
+    }
+  }
+
+  function drillIntoInfo(info) {
+    if (!info) return;
+    if (info.canOpenStar && Number.isInteger(info.starIndex)) {
+      pushInspectHistory();
+      enterInspect3d({ kind: 'star', id: info.starIndex }, true);
+    } else if (info.canOpenDetail && info.drillTarget) {
+      pushInspectHistory();
+      enterInspect3d(info.drillTarget, true);
+    }
+  }
 
   function enterInspect3d(selection, fromHistory = false) {
     if (!selection || !view.openInspect3d) return false;
@@ -315,6 +333,8 @@ export function initUi(ctx) {
     const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry, exoHost });
     if (!params) return false;
     if (!fromHistory) inspectHistory.length = 0;
+    activeInspectSelection = selection;
+    activeInspectTitle = params.title ?? null;
     overlays.close();
     if (!view.openInspect3d(params)) return false;
     page.toggleAttribute('data-inspect', true);
@@ -336,6 +356,8 @@ export function initUi(ctx) {
   function exitInspect3d() {
     if (!view.isInspect3dOpen?.()) return false;
     inspectHistory.length = 0;
+    activeInspectSelection = null;
+    activeInspectTitle = null;
     view.closeInspect3d?.();
     inspectHud.hide();
     page.toggleAttribute('data-inspect', false);
@@ -572,13 +594,13 @@ export function initUi(ctx) {
   }, { when: () => !overlays.isModal() && !zen() });
   add(['h'], 'Hide or show the interface', () => setZen(!zen()), { when: () => !overlays.isModal() && !view.isInspect3dOpen?.() });
   add(['?'], 'Keyboard shortcuts', () => overlays.toggle('help'));
-  // One step per press: 3D inspect, overlay, hidden interface, ruler, then inspector.
+  // One step per press: drill-up history, 3D inspect, overlay, hidden interface, ruler, then inspector.
   shortcuts.add({
     keys: ['Escape'],
     label: 'Close',
     allowInField: true,
     run() {
-      if (exitInspect3d()) return;
+      if (view.isInspect3dOpen?.() && popInspect3d()) return;
       if (overlays.close()) return;
       if (zen()) setZen(false);
       else if (rulerAnchor) clearRuler();

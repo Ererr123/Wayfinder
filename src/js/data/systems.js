@@ -19,7 +19,7 @@ export const SOLAR_SYSTEM_PLANETS = Object.freeze([
   { id: 'pluto', name: 'Pluto', smaAu: 39.482, ecc: 0.2488, periodDays: 90560.0, radEarth: 0.186, color: 0xc2a894 },
 ]);
 
-// ── Extended real planetary moons (semi-major axis in host equatorial radii) ──
+// ── Extended real planetary moons (semi-major axis in host equatorial radii, visually spaced) ──
 export const PLANET_MOONS = Object.freeze({
   earth: Object.freeze([
     { id: 'moon', name: 'Moon', orbitRadiiHost: 3.2, radiusKm: 1737.4, periodDays: 27.32, color: 0xbcb8b0, angleRad: 0.6 },
@@ -29,27 +29,58 @@ export const PLANET_MOONS = Object.freeze({
     { id: 'deimos', name: 'Deimos', orbitRadiiHost: 2.35, radiusKm: 6.2, periodDays: 1.263, color: 0xb4a798, angleRad: 3.4 },
   ]),
   jupiter: Object.freeze([
-    { id: 'io', name: 'Io', orbitRadiiHost: 1.85, radiusKm: 1821.6, periodDays: 1.769, color: 0xe6cf7c, angleRad: 0.4 },
-    { id: 'europa', name: 'Europa', orbitRadiiHost: 2.38, radiusKm: 1560.8, periodDays: 3.551, color: 0xdfd8cc, angleRad: 2.1 },
-    { id: 'ganymede', name: 'Ganymede', orbitRadiiHost: 3.05, radiusKm: 2634.1, periodDays: 7.155, color: 0xb7aa98, angleRad: 3.8 },
-    { id: 'callisto', name: 'Callisto', orbitRadiiHost: 3.85, radiusKm: 2410.3, periodDays: 16.689, color: 0x8d8278, angleRad: 5.2 },
+    { id: 'metis', name: 'Metis', orbitRadiiHost: 1.48, radiusKm: 21.5, periodDays: 0.295, color: 0x9a8f85, angleRad: 2.9 },
+    { id: 'amalthea', name: 'Amalthea', orbitRadiiHost: 1.72, radiusKm: 83.5, periodDays: 0.498, color: 0xb87664, angleRad: 4.8 },
+    { id: 'io', name: 'Io', orbitRadiiHost: 2.15, radiusKm: 1821.6, periodDays: 1.769, color: 0xe6cf7c, angleRad: 0.4 },
+    { id: 'europa', name: 'Europa', orbitRadiiHost: 2.68, radiusKm: 1560.8, periodDays: 3.551, color: 0xdfd8cc, angleRad: 2.1 },
+    { id: 'ganymede', name: 'Ganymede', orbitRadiiHost: 3.35, radiusKm: 2634.1, periodDays: 7.155, color: 0xb7aa98, angleRad: 3.8 },
+    { id: 'callisto', name: 'Callisto', orbitRadiiHost: 4.10, radiusKm: 2410.3, periodDays: 16.689, color: 0x8d8278, angleRad: 5.2 },
+    { id: 'himalia', name: 'Himalia', orbitRadiiHost: 5.15, radiusKm: 69.8, periodDays: 250.56, color: 0x888480, angleRad: 1.2 },
   ]),
   saturn: Object.freeze([
-    { id: 'enceladus', name: 'Enceladus', orbitRadiiHost: 2.75, radiusKm: 252.1, periodDays: 1.370, color: 0xe8eef2, angleRad: 0.9 },
-    { id: 'rhea', name: 'Rhea', orbitRadiiHost: 3.40, radiusKm: 763.8, periodDays: 4.518, color: 0xc8c4be, angleRad: 2.7 },
-    { id: 'titan', name: 'Titan', orbitRadiiHost: 4.35, radiusKm: 2574.7, periodDays: 15.945, color: 0xdfb164, angleRad: 4.1 },
-    { id: 'iapetus', name: 'Iapetus', orbitRadiiHost: 5.30, radiusKm: 734.5, periodDays: 79.321, color: 0xa2907c, angleRad: 5.5 },
+    { id: 'pan', name: 'Pan', orbitRadiiHost: 2.22, radiusKm: 14.1, periodDays: 0.575, color: 0xd0c6b8, angleRad: 3.2 },
+    { id: 'janus', name: 'Janus', orbitRadiiHost: 2.52, radiusKm: 89.5, periodDays: 0.695, color: 0xb8b2a8, angleRad: 5.0 },
+    { id: 'mimas', name: 'Mimas', orbitRadiiHost: 2.86, radiusKm: 198.2, periodDays: 0.942, color: 0xd6d2cc, angleRad: 1.9 },
+    { id: 'enceladus', name: 'Enceladus', orbitRadiiHost: 3.24, radiusKm: 252.1, periodDays: 1.370, color: 0xeaf0f4, angleRad: 0.7 },
+    { id: 'tethys', name: 'Tethys', orbitRadiiHost: 3.66, radiusKm: 531.1, periodDays: 1.888, color: 0xdad6d0, angleRad: 4.4 },
+    { id: 'dione', name: 'Dione', orbitRadiiHost: 4.10, radiusKm: 561.4, periodDays: 2.737, color: 0xcfcac4, angleRad: 2.6 },
+    { id: 'rhea', name: 'Rhea', orbitRadiiHost: 4.60, radiusKm: 763.8, periodDays: 4.518, color: 0xc4c0ba, angleRad: 5.6 },
+    { id: 'titan', name: 'Titan', orbitRadiiHost: 5.35, radiusKm: 2574.7, periodDays: 15.945, color: 0xdfb164, angleRad: 3.8 },
+    { id: 'hyperion', name: 'Hyperion', orbitRadiiHost: 6.00, radiusKm: 135.0, periodDays: 21.277, color: 0xb8a288, angleRad: 1.3 },
+    { id: 'iapetus', name: 'Iapetus', orbitRadiiHost: 6.75, radiusKm: 734.5, periodDays: 79.321, color: 0xa2907c, angleRad: 5.1 },
+    { id: 'phoebe', name: 'Phoebe', orbitRadiiHost: 7.55, radiusKm: 106.5, periodDays: -550.31, color: 0x766e66, angleRad: 2.2 },
   ]),
   uranus: Object.freeze([
-    { id: 'titania', name: 'Titania', orbitRadiiHost: 2.35, radiusKm: 788.4, periodDays: 8.706, color: 0xc6c2bc, angleRad: 1.1 },
-    { id: 'oberon', name: 'Oberon', orbitRadiiHost: 3.05, radiusKm: 761.4, periodDays: 13.463, color: 0xb0a59c, angleRad: 3.9 },
+    { id: 'puck', name: 'Puck', orbitRadiiHost: 1.75, radiusKm: 81.0, periodDays: 0.762, color: 0x9b9894, angleRad: 2.8 },
+    { id: 'miranda', name: 'Miranda', orbitRadiiHost: 2.15, radiusKm: 235.8, periodDays: 1.413, color: 0xc8c4be, angleRad: 0.6 },
+    { id: 'ariel', name: 'Ariel', orbitRadiiHost: 2.65, radiusKm: 578.9, periodDays: 2.520, color: 0xd0ccc6, angleRad: 4.3 },
+    { id: 'umbriel', name: 'Umbriel', orbitRadiiHost: 3.18, radiusKm: 584.7, periodDays: 4.144, color: 0x8a8682, angleRad: 1.8 },
+    { id: 'titania', name: 'Titania', orbitRadiiHost: 3.78, radiusKm: 788.4, periodDays: 8.706, color: 0xc4beb6, angleRad: 5.3 },
+    { id: 'oberon', name: 'Oberon', orbitRadiiHost: 4.45, radiusKm: 761.4, periodDays: 13.463, color: 0xaca096, angleRad: 3.4 },
   ]),
   neptune: Object.freeze([
-    { id: 'triton', name: 'Triton', orbitRadiiHost: 2.65, radiusKm: 1353.4, periodDays: -5.877, color: 0xd0c2be, angleRad: 0.5 },
+    { id: 'larissa', name: 'Larissa', orbitRadiiHost: 1.82, radiusKm: 97.0, periodDays: 0.555, color: 0x9c9894, angleRad: 3.7 },
+    { id: 'proteus', name: 'Proteus', orbitRadiiHost: 2.25, radiusKm: 210.0, periodDays: 1.122, color: 0x989490, angleRad: 1.4 },
+    { id: 'triton', name: 'Triton', orbitRadiiHost: 2.95, radiusKm: 1353.4, periodDays: -5.877, color: 0xd0c2be, angleRad: 0.4 },
+    { id: 'nereid', name: 'Nereid', orbitRadiiHost: 4.05, radiusKm: 170.0, periodDays: 360.13, color: 0xaca6a0, angleRad: 4.9 },
   ]),
   pluto: Object.freeze([
-    { id: 'charon', name: 'Charon', orbitRadiiHost: 2.85, radiusKm: 606.0, periodDays: 6.387, color: 0xa89f96, angleRad: 1.3 },
+    { id: 'charon', name: 'Charon', orbitRadiiHost: 2.30, radiusKm: 606.0, periodDays: 6.387, color: 0xa89f96, angleRad: 1.1 },
+    { id: 'styx', name: 'Styx', orbitRadiiHost: 2.85, radiusKm: 8.0, periodDays: 20.16, color: 0xbcb8b2, angleRad: 3.0 },
+    { id: 'nix', name: 'Nix', orbitRadiiHost: 3.35, radiusKm: 25.0, periodDays: 24.85, color: 0xcbc4bc, angleRad: 4.7 },
+    { id: 'kerberos', name: 'Kerberos', orbitRadiiHost: 3.85, radiusKm: 9.5, periodDays: 32.17, color: 0x9b958e, angleRad: 0.2 },
+    { id: 'hydra', name: 'Hydra', orbitRadiiHost: 4.35, radiusKm: 27.5, periodDays: 38.20, color: 0xd4d0ca, angleRad: 2.4 },
   ]),
+});
+
+export const MOON_CATALOG_NOTES = Object.freeze({
+  earth: 'Earth\'s sole natural satellite.',
+  mars: 'Both known Martian moons.',
+  jupiter: 'All 4 Galilean moons + Metis, Amalthea & Himalia (95+ tiny outer moonlets omitted for clarity).',
+  saturn: 'All 9 classical/major Saturnian moons + Pan & Janus (270+ tiny irregular moonlets omitted for clarity).',
+  uranus: 'All 5 major Uranian moons + Puck (22 tiny inner/outer moonlets omitted for clarity).',
+  neptune: 'Triton (retrograde), Proteus, Larissa & Nereid (tiny moonlets omitted for clarity).',
+  pluto: 'All 5 known moons of Pluto.',
 });
 
 // ── Famous real binary / multiple star systems ───────────────────────────────

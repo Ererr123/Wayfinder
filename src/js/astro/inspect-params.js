@@ -4,7 +4,7 @@ import { BODIES, SATURN_RINGS } from '../data/bodies.js';
 import { EXOTIC_TYPE_LABELS } from '../data/exotics.js';
 import { getClusterMembers, getStarNeighborhood } from '../data/neighborhood.js';
 import {
-  SOLAR_SYSTEM_PLANETS, getPlanetMoons, hasRealMoons, lookupStarSystem,
+  MOON_CATALOG_NOTES, SOLAR_SYSTEM_PLANETS, getPlanetMoons, hasRealMoons, lookupStarSystem,
 } from '../data/systems.js';
 import { bvToKelvin, spectralToBv, starRgb } from './star-color.js';
 import { pcToLy } from './units.js';
@@ -565,6 +565,7 @@ function buildBodyParams(selection, ephemeris, catalog = null) {
       subtitle,
       facts: [...facts, { label: 'Catalog moons', value: String(moonCatalog.length) }],
       scaleNote,
+      catalogNote: MOON_CATALOG_NOTES[id] ?? null,
       defaultView: 'globe',
       views: [
         { id: 'globe', label: 'Globe', model: bodyModel },
@@ -783,7 +784,7 @@ function buildExoticParams(selection, exoticEntry) {
   };
 }
 
-function buildExoSystemParams(selection, exoHost) {
+function buildExoSystemParams(selection, exoHost, catalog = null) {
   if (!exoHost) return null;
   const tempK = Number.isFinite(exoHost.teff) ? exoHost.teff : 5400;
   const bv = clamp(4600 / Math.max(2000, tempK) - 0.1, -0.3, 2.0);
@@ -823,19 +824,69 @@ function buildExoSystemParams(selection, exoHost) {
     limbDarkening: 0.58,
     seed: hashSeed(`exo:${exoHost.name}`),
   };
+  let spaceCatalogIdx = exoHost.hip ? (catalog?.indexOfHip?.(exoHost.hip) ?? -1) : -1;
+  if (spaceCatalogIdx < 0) spaceCatalogIdx = catalog?.indexOfName?.(exoHost.name) ?? -1;
+  const nbr = spaceCatalogIdx >= 0 ? getStarNeighborhood(spaceCatalogIdx, catalog) : null;
+  const spaceModel = nbr ? { type: 'neighborhood', mode: 'space', id: `exo:${exoHost.name}`, ...nbr } : null;
   return {
     kind: 'exosystem',
     id: exoHost.name,
     title: exoHost.name,
     subtitle: `Exoplanet system · ${exoHost.planets.length} confirmed`,
     facts,
-    scaleNote: 'Click any planet to inspect · Orbit distances log-scaled',
+    scaleNote: 'Click or zoom into any planet to inspect · Orbit distances log-scaled',
     defaultView: 'system',
     views: [
       { id: 'system', label: 'System', model: sysModel },
       { id: 'globe', label: 'Star', model: starModel },
+      ...(spaceModel ? [{ id: 'space', label: 'Space', model: spaceModel }] : []),
     ],
     model: sysModel,
+  };
+}
+
+function buildDetailWorldParams(selection) {
+  return {
+    kind: 'detail-world',
+    id: selection.id,
+    title: selection.title ?? selection.id,
+    subtitle: selection.subtitle ?? 'Catalog world',
+    facts: selection.facts ?? [],
+    scaleNote: selection.worldKind === 'exoplanet'
+      ? 'Procedural PBR model driven by NASA Exoplanet Archive parameters'
+      : 'Procedural 3D globe driven by planetary satellite morphology',
+    model: {
+      type: 'detail-world',
+      id: selection.id,
+      kind: selection.worldKind ?? 'moon',
+      color: selection.color,
+      eqTempK: selection.eqTempK,
+      radEarth: selection.radEarth,
+    },
+  };
+}
+
+function buildDetailStarParams(selection) {
+  const tempK = selection.tempK ?? 5800;
+  return {
+    kind: 'detail-star',
+    id: selection.id,
+    title: selection.title ?? selection.id,
+    subtitle: selection.subtitle ?? 'Companion star',
+    facts: selection.facts ?? [],
+    scaleNote: 'Illustrative 3D stellar photosphere driven by spectral parameters',
+    model: {
+      type: 'star',
+      starId: selection.id,
+      tempK,
+      rgb: selection.rgb ?? [0.85, 0.90, 1.0],
+      cellScale: tempK < 4000 ? 3.2 : 6.0,
+      cellContrast: tempK < 4000 ? 0.44 : 0.30,
+      spotStrength: 0.25,
+      coronaStrength: 0.55,
+      limbDarkening: 0.56,
+      seed: hashSeed(`comp:${selection.id}`),
+    },
   };
 }
 
@@ -853,7 +904,11 @@ export function buildInspectParams(selection, { catalog, ephemeris, smallBodies,
     case 'exotic':
       return buildExoticParams(selection, exoticEntry);
     case 'exosystem':
-      return buildExoSystemParams(selection, exoHost);
+      return buildExoSystemParams(selection, exoHost, catalog);
+    case 'detail-world':
+      return buildDetailWorldParams(selection);
+    case 'detail-star':
+      return buildDetailStarParams(selection);
     default:
       return null;
   }

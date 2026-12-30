@@ -1089,6 +1089,7 @@ export function createSkyRenderer({
     switchInspect3dModel: (model) => inspector3d.switchModel(model),
     setInspect3dFocusCallback: (fn) => inspector3d.setFocusCallback(fn),
     setInspect3dLabelsCallback: (fn) => inspector3d.setLabelsCallback(fn),
+    setInspect3dDrillCallback: (fn) => inspector3d.setDrillCallback(fn),
     clearInspect3dFocus: () => inspector3d.clearFocus(),
     getInspect3dTargets: () => inspector3d.getPickTargets(),
     focusInspect3dTarget: (idx) => inspector3d.focusTargetByIndex(idx),
@@ -1097,6 +1098,7 @@ export function createSkyRenderer({
     isInspect3dOpen: () => inspector3d.isOpen,
     isInspect3dRotating: () => inspector3d.isAutoRotating(),
     orbitInspect3d: (dYaw, dPitch) => inspector3d.orbitBy(dYaw, dPitch),
+    panInspect3d: (dx, dy) => inspector3d.panBy(dx, dy),
     getInspect3dState: () => (inspector3d.isOpen ? inspector3d.getCameraState() : null),
 
     labels() {

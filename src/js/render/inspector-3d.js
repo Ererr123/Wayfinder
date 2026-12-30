@@ -5,6 +5,7 @@ import { getRealBackdropStars } from '../data/neighborhood.js';
 import { createBodyModel } from './models/body-model.js';
 import { createDsoModel } from './models/dso-model.js';
 import { createExoticModel } from './models/exotic-model.js';
+import { createDetailWorldModel } from './models/moon-detail-model.js';
 import { createNeighborhoodModel } from './models/neighborhood-model.js';
 import { createSmallBodyModel } from './models/small-body-model.js';
 import { createStarModel } from './models/star-model.js';
@@ -158,12 +159,14 @@ function cameraConfigFor(model, built = null) {
       const isCluster = model.mode === 'cluster';
       return {
         defaultDist: isCluster ? Math.max(13.0, r * 1.65) : Math.max(16.0, r * 1.55),
-        minDist: 2.5,
+        minDist: 1.6,
         maxDist: r * 3.2,
         yaw: isCluster ? 0.0 : 0.48,
         pitch: isCluster ? 0.14 : 0.40,
       };
     }
+    case 'detail-world':
+      return { defaultDist: 3.1, minDist: 1.45, maxDist: 9, yaw: 0.55, pitch: 0.22 };
     default:
       return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
   }
@@ -178,6 +181,7 @@ function buildModel(model, moonTexture) {
     case 'exotic': return createExoticModel(model);
     case 'system': return createSystemModel(model);
     case 'neighborhood': return createNeighborhoodModel(model);
+    case 'detail-world': return createDetailWorldModel(model);
     default: return null;
   }
 }
@@ -198,9 +202,14 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
   let pixelRatio = 1;
   let detachEvents = null;
   let detachPick = null;
+  let detachKeys = null;
   let focusCallback = null;
   let labelsCallback = null;
+  let drillCallback = null;
+  let focusedTarget = null;
+  let drillCooldown = false;
   let introElapsed = INTRO_DURATION_S;
+  const keysDown = new Set();
 
   function clearModel() {
     if (activeModel) {
@@ -230,6 +239,8 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
 
     activeModel = built;
     activeParams = params;
+    focusedTarget = null;
+    drillCooldown = false;
     scene.add(built.group);
 
     const cfg = cameraConfigFor(params.model, built);
@@ -256,6 +267,8 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     }
     activeModel = built;
     activeParams = { ...activeParams, model };
+    focusedTarget = null;
+    drillCooldown = false;
     scene.add(built.group);
     const cfg = cameraConfigFor(model, built);
     orbit.configure({ ...cfg, autoRotate: !motion?.reduced });
@@ -276,13 +289,20 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     const meshes = activeModel.pickTargets.map((t) => t.mesh);
     const hits = raycaster.intersectObjects(meshes, false);
     if (!hits.length) {
+      focusedTarget = null;
       activeModel.highlightTarget?.(null);
+      orbit.setTarget(0, 0, 0);
       focusCallback?.(null);
       return null;
     }
     const target = activeModel.pickTargets.find((t) => t.mesh === hits[0].object) ?? null;
     if (target) {
+      focusedTarget = target;
+      drillCooldown = false;
       activeModel.highlightTarget?.(target);
+      if (target.pos) {
+        orbit.setTarget(target.pos.x, target.pos.y, target.pos.z, Math.min(orbit.getState().distance, 4.4));
+      }
       focusCallback?.(target.info);
       return target.info;
     }
@@ -294,6 +314,10 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     detachEvents = null;
     detachPick?.();
     detachPick = null;
+    detachKeys?.();
+    detachKeys = null;
+    keysDown.clear();
+    focusedTarget = null;
     clearModel();
     introElapsed = INTRO_DURATION_S;
   }
@@ -307,8 +331,11 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     close,
     setFocusCallback(fn) { focusCallback = fn; },
     setLabelsCallback(fn) { labelsCallback = fn; },
+    setDrillCallback(fn) { drillCallback = fn; },
     clearFocus() {
+      focusedTarget = null;
       activeModel?.highlightTarget?.(null);
+      orbit.setTarget(0, 0, 0);
       focusCallback?.(null);
     },
     getPickTargets() {
@@ -317,7 +344,12 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     focusTargetByIndex(idx) {
       const target = activeModel?.pickTargets?.[idx];
       if (!target) return null;
+      focusedTarget = target;
+      drillCooldown = false;
       activeModel.highlightTarget?.(target);
+      if (target.pos) {
+        orbit.setTarget(target.pos.x, target.pos.y, target.pos.z, Math.min(orbit.getState().distance, 4.8));
+      }
       focusCallback?.(target.info);
       return target.info;
     },
@@ -325,6 +357,7 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     attachEvents(canvas) {
       detachEvents?.();
       detachPick?.();
+      detachKeys?.();
       detachEvents = canvas ? orbit.attachEvents(canvas) : null;
       if (canvas) {
         let downX = 0;
@@ -342,6 +375,21 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
           canvas.removeEventListener('pointerup', onUp);
         };
       }
+      const onKeyDown = (e) => {
+        if (!activeModel) return;
+        const k = e.key.toLowerCase();
+        if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) {
+          keysDown.add(k);
+        }
+      };
+      const onKeyUp = (e) => keysDown.delete(e.key.toLowerCase());
+      window.addEventListener('keydown', onKeyDown);
+      window.addEventListener('keyup', onKeyUp);
+      detachKeys = () => {
+        window.removeEventListener('keydown', onKeyDown);
+        window.removeEventListener('keyup', onKeyUp);
+        keysDown.clear();
+      };
       return detachEvents;
     },
 
@@ -371,6 +419,12 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
       orbit.update(0);
     },
 
+    panBy(dx, dy) {
+      focusedTarget = null;
+      orbit.panBy(dx, dy);
+      orbit.update(0);
+    },
+
     zoomBy(factor) {
       orbit.zoomBy(factor);
       orbit.update(0);
@@ -384,6 +438,31 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
       if (!scene || !activeModel) return false;
       const animDt = motion?.frozen ? 0 : Math.min(0.05, Math.max(0, (dtMs || 0) / 1000));
       const orbitDt = motion?.frozen ? 0 : animDt;
+      if (keysDown.size > 0 && animDt > 0) {
+        const panAmt = animDt * 240;
+        let rx = 0;
+        let fz = 0;
+        if (keysDown.has('a') || keysDown.has('arrowleft')) rx += panAmt;
+        if (keysDown.has('d') || keysDown.has('arrowright')) rx -= panAmt;
+        if (keysDown.has('w') || keysDown.has('arrowup')) fz += panAmt;
+        if (keysDown.has('s') || keysDown.has('arrowdown')) fz -= panAmt;
+        if (rx !== 0 || fz !== 0) {
+          focusedTarget = null;
+          orbit.panBy(rx, fz);
+        }
+      }
+      activeModel.update(animDt);
+      if (focusedTarget?.pos) {
+        orbit.setTarget(focusedTarget.pos.x, focusedTarget.pos.y, focusedTarget.pos.z);
+        // Auto-drill straight into the focused object's 3D space when zoomed very tightly!
+        if (!drillCooldown && drillCallback && (focusedTarget.info?.canOpenDetail || focusedTarget.info?.canOpenStar)) {
+          if (orbit.getState().distance <= orbit.getMinDistance() * 1.18) {
+            drillCooldown = true;
+            drillCallback(focusedTarget.info);
+            return true;
+          }
+        }
+      }
       orbit.update(orbitDt);
       if (introElapsed < INTRO_DURATION_S) {
         introElapsed = Math.min(INTRO_DURATION_S, introElapsed + animDt);
@@ -391,12 +470,12 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
         const ease = 1 - (1 - t) * (1 - t) * (1 - t);
         const pull = 1 + 0.72 * (1 - ease);
         camera.position.multiplyScalar(pull);
-        camera.lookAt(0, 0, 0);
+        const st = orbit.getState();
+        camera.lookAt(st.target[0], st.target[1], st.target[2]);
         activeModel.group.scale.setScalar(0.68 + 0.32 * ease);
       } else {
         activeModel.group.scale.setScalar(1);
       }
-      activeModel.update(animDt);
       renderer.setRenderTarget(postTarget);
       renderer.render(scene, camera);
       if (labelsCallback) {

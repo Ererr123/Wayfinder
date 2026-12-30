@@ -130,6 +130,7 @@ export function installTestHook({
       orbit: (dYaw, dPitch) => view.orbitInspect3d?.(dYaw, dPitch),
       targets: () => view.getInspect3dTargets?.() ?? [],
       focus: (idx) => view.focusInspect3dTarget?.(idx) ?? null,
+      pan: (dx, dy) => view.panInspect3d?.(dx, dy),
     },
     timing: () => timing && { ...timing },
   });

@@ -380,6 +380,7 @@ function buildStarSystem(params, track) {
   const group = new THREE.Group();
   group.name = `system:${params.id ?? 'star'}`;
   const pickTargets = [];
+  const labelEntries = [];
   const orbiters = [];
   const subModels = [];
 
@@ -398,14 +399,23 @@ function buildStarSystem(params, track) {
   group.add(hostStar.group);
   subModels.push(hostStar);
   const hostHit = hostStar.group.getObjectByName('photosphere') ?? hostStar.group;
+  const hostPos = new THREE.Vector3(0, 0, 0);
   pickTargets.push({
     mesh: hostHit,
+    pos: hostPos,
     info: {
       kind: 'host',
       name: params.hostName ?? params.title ?? 'Host star',
       subtitle: params.hostSubtitle ?? 'Host star',
       facts: params.hostFacts ?? [],
     },
+  });
+  labelEntries.push({
+    text: params.hostName ?? params.title ?? 'Host star',
+    pos: hostPos,
+    priority: 115,
+    isCenter: true,
+    isNamed: true,
   });
 
   const bodies = [];
@@ -520,16 +530,50 @@ function buildStarSystem(params, track) {
       if (b.method) facts.push({ label: 'Discovery', value: `${b.method}${b.discYear ? ` (${b.discYear})` : ''}` });
     }
 
+    const drillTarget = isComp
+      ? (b.exoticId
+        ? { kind: 'exotic', id: b.exoticId }
+        : {
+          kind: 'detail-star',
+          id: b.name,
+          title: b.name,
+          subtitle: b.spect ? `${b.spect} companion star` : 'Companion star',
+          facts,
+          tempK: b.tempK ?? 5800,
+          rgb: b.rgb ?? [0.85, 0.90, 1.0],
+        })
+      : (params.isSolarSystem && b.id
+        ? { kind: 'body', id: b.id }
+        : {
+          kind: 'detail-world',
+          id: b.id ?? b.name,
+          title: b.name,
+          subtitle: 'Confirmed exoplanet',
+          facts,
+          worldKind: 'exoplanet',
+          eqTempK: b.eqTempK ?? 280,
+          radEarth: b.radEarth ?? 1.5,
+        });
+
     pickTargets.push({
       mesh,
       orbitLine: line,
+      pos: holder.position,
       baseOpacity: om.opacity,
       info: {
         kind: isComp ? 'companion' : 'exoplanet',
         name: b.name,
         subtitle: isComp ? (b.type === 'whitedwarf' ? 'White dwarf companion' : 'Binary companion star') : (params.isSolarSystem ? 'Planet' : 'Confirmed exoplanet'),
         facts,
+        drillTarget,
+        canOpenDetail: true,
       },
+    });
+    labelEntries.push({
+      text: b.name,
+      pos: holder.position,
+      priority: isComp ? 92 : 76 - i * 2,
+      isNamed: true,
     });
     orbiters.push({ holder, mesh, a, b: semiMinor, c: focusOff, angle: phase0, omega, spinMat });
   }
@@ -538,6 +582,7 @@ function buildStarSystem(params, track) {
     group,
     maxRadius: maxOrbit + 1.4,
     pickTargets,
+    labelEntries,
     update(dt) {
       for (const sm of subModels) sm.update(dt);
       for (const o of orbiters) {
@@ -568,8 +613,17 @@ function buildPlanetMoons(params, track) {
 
   const moonList = params.moons ?? [];
   const pickTargets = [];
+  const labelEntries = [];
   const orbiters = [];
   let maxOrbit = params.bodyModel?.hasRings ? 3.2 : 2.5;
+  const hostPos = new THREE.Vector3(0, 0, 0);
+  labelEntries.push({
+    text: params.hostName ?? params.bodyId,
+    pos: hostPos,
+    priority: 115,
+    isCenter: true,
+    isNamed: true,
+  });
 
   for (let i = 0; i < moonList.length; i++) {
     const m = moonList[i];
@@ -598,19 +652,41 @@ function buildPlanetMoons(params, track) {
     const omega = sign * clamp(0.55 / Math.pow(Math.abs(pDays), 0.42), 0.05, 0.9);
     orbiters.push({ mesh, r, angle: ang, omega });
 
+    const facts = [
+      { label: 'Diameter', value: `${Math.round((m.radiusKm ?? 0) * 2).toLocaleString('en-US')} km` },
+      { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
+    ];
+    const hasNativeBody = ['moon', 'io', 'europa', 'ganymede', 'callisto'].includes(String(m.id).toLowerCase());
+    const drillTarget = hasNativeBody
+      ? { kind: 'body', id: String(m.id).toLowerCase() }
+      : {
+        kind: 'detail-world',
+        id: m.id,
+        title: m.name,
+        subtitle: `Natural satellite of ${params.hostName ?? params.bodyId}`,
+        facts,
+        worldKind: 'moon',
+        color: m.color,
+      };
     pickTargets.push({
       mesh,
       orbitLine: line,
+      pos: mesh.position,
       baseOpacity: om.opacity,
       info: {
         kind: 'moon',
         name: m.name,
         subtitle: `Natural satellite of ${params.hostName ?? params.bodyId}`,
-        facts: [
-          { label: 'Diameter', value: `${Math.round((m.radiusKm ?? 0) * 2).toLocaleString('en-US')} km` },
-          { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
-        ],
+        facts,
+        drillTarget,
+        canOpenDetail: true,
       },
+    });
+    labelEntries.push({
+      text: m.name,
+      pos: mesh.position,
+      priority: 60 + Math.min(35, Math.sqrt(m.radiusKm ?? 10)),
+      isNamed: true,
     });
   }
 
@@ -618,6 +694,7 @@ function buildPlanetMoons(params, track) {
     group,
     maxRadius: maxOrbit + 0.8,
     pickTargets,
+    labelEntries,
     update(dt) {
       hostBody.update(dt);
       for (const o of orbiters) {
@@ -655,6 +732,7 @@ export function createSystemModel(params = {}) {
     group: built.group,
     maxRadius: built.maxRadius,
     pickTargets: built.pickTargets,
+    labelEntries: built.labelEntries,
     highlightTarget,
     update(dtSeconds) {
       const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;

@@ -36,29 +36,39 @@ export function createOrbitCamera({ camera, motion } = {}) {
   let yaw = defYaw;
   let pitch = defPitch;
   let distance = defDist;
+  let tx = 0;
+  let ty = 0;
+  let tz = 0;
   let targetYaw = defYaw;
   let targetPitch = defPitch;
   let targetDist = defDist;
+  let targetTx = 0;
+  let targetTy = 0;
+  let targetTz = 0;
   let autoRotate = !reduced();
 
-  // Active pointers for 1-finger drag and 2-finger pinch.
+  // Active pointers for 1-finger drag (orbit), Shift/right/middle drag (pan), and 2-finger pinch.
   const pointers = new Map();
   let lastPinchDist = null;
+  let panPointerId = null;
 
   function applyCamera() {
     if (!camera) return;
     const cp = Math.cos(pitch);
-    const x = distance * cp * Math.sin(yaw);
-    const y = distance * Math.sin(pitch);
-    const z = distance * cp * Math.cos(yaw);
+    const x = tx + distance * cp * Math.sin(yaw);
+    const y = ty + distance * Math.sin(pitch);
+    const z = tz + distance * cp * Math.cos(yaw);
     camera.position?.set(x, y, z);
-    camera.lookAt?.(0, 0, 0);
+    camera.lookAt?.(tx, ty, tz);
   }
 
   function snapToTargets() {
     yaw = targetYaw;
     pitch = targetPitch;
     distance = targetDist;
+    tx = targetTx;
+    ty = targetTy;
+    tz = targetTz;
     applyCamera();
   }
 
@@ -88,8 +98,39 @@ export function createOrbitCamera({ camera, motion } = {}) {
       targetYaw = defYaw;
       targetPitch = defPitch;
       targetDist = defDist;
+      targetTx = 0;
+      targetTy = 0;
+      targetTz = 0;
       autoRotate = reduced() ? false : defAutoRotate;
       snapToTargets();
+    },
+
+    panBy(dRight, dUp) {
+      if (!Number.isFinite(dRight) || !Number.isFinite(dUp)) return;
+      const scale = distance * 0.0022;
+      const rx = Math.cos(yaw);
+      const rz = -Math.sin(yaw);
+      const fx = -Math.sin(yaw);
+      const fz = -Math.cos(yaw);
+      targetTx += (-dRight * rx + dUp * fx) * scale;
+      targetTz += (-dRight * rz + dUp * fz) * scale;
+      autoRotate = false;
+      if (snapNow()) snapToTargets();
+    },
+
+    setTarget(x, y, z, nextDist = null) {
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
+      targetTx = x;
+      targetTy = y;
+      targetTz = z;
+      if (Number.isFinite(nextDist)) {
+        targetDist = clamp(nextDist, minDist, maxDist);
+      }
+      if (snapNow()) snapToTargets();
+    },
+
+    setMinDistance(m) {
+      if (Number.isFinite(m) && m > 0) minDist = m;
     },
 
     orbitBy(dYaw, dPitch) {
@@ -110,6 +151,9 @@ export function createOrbitCamera({ camera, motion } = {}) {
       targetYaw = defYaw;
       targetPitch = defPitch;
       targetDist = defDist;
+      targetTx = 0;
+      targetTy = 0;
+      targetTz = 0;
       autoRotate = reduced() ? false : defAutoRotate;
       if (snapNow()) snapToTargets();
     },
@@ -128,14 +172,23 @@ export function createOrbitCamera({ camera, motion } = {}) {
           yaw = targetYaw;
           pitch = targetPitch;
           distance = targetDist;
+          tx = targetTx;
+          ty = targetTy;
+          tz = targetTz;
         } else {
           const alpha = 1 - Math.exp(-dt / DAMP_TAU_S);
           yaw += (targetYaw - yaw) * alpha;
           pitch += (targetPitch - pitch) * alpha;
           distance += (targetDist - distance) * alpha;
+          tx += (targetTx - tx) * alpha;
+          ty += (targetTy - ty) * alpha;
+          tz += (targetTz - tz) * alpha;
           if (Math.abs(targetYaw - yaw) < SNAP_EPS) yaw = targetYaw;
           if (Math.abs(targetPitch - pitch) < SNAP_EPS) pitch = targetPitch;
           if (Math.abs(targetDist - distance) < SNAP_EPS) distance = targetDist;
+          if (Math.abs(targetTx - tx) < SNAP_EPS) tx = targetTx;
+          if (Math.abs(targetTy - ty) < SNAP_EPS) ty = targetTy;
+          if (Math.abs(targetTz - tz) < SNAP_EPS) tz = targetTz;
         }
         pitch = clamp(pitch, PITCH_MIN, PITCH_MAX);
         distance = clamp(distance, minDist, maxDist);
@@ -144,14 +197,18 @@ export function createOrbitCamera({ camera, motion } = {}) {
     },
 
     getState() {
-      return { yaw, pitch, distance, autoRotate };
+      return { yaw, pitch, distance, autoRotate, target: [tx, ty, tz] };
     },
+
+    getMinDistance: () => minDist,
 
     attachEvents(canvas) {
       if (!canvas || typeof canvas.addEventListener !== 'function') return () => {};
 
       const onPointerDown = (e) => {
-        if (e.button !== undefined && e.button !== 0 && e.pointerType === 'mouse') return;
+        const isPan = e.button === 1 || e.button === 2 || Boolean(e.shiftKey);
+        if (e.button !== undefined && e.button !== 0 && !isPan && e.pointerType === 'mouse') return;
+        if (isPan) panPointerId = e.pointerId;
         pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
         try {
           canvas.setPointerCapture?.(e.pointerId);
@@ -176,15 +233,20 @@ export function createOrbitCamera({ camera, motion } = {}) {
             controller.zoomBy(lastPinchDist / span);
           }
           lastPinchDist = span;
+        } else if (panPointerId === e.pointerId || e.shiftKey) {
+          controller.panBy(dx, dy);
         } else {
           controller.orbitBy(-dx * ORBIT_RAD_PER_PX, dy * ORBIT_RAD_PER_PX);
         }
       };
 
       const onPointerUp = (e) => {
+        if (panPointerId === e.pointerId) panPointerId = null;
         pointers.delete(e.pointerId);
         lastPinchDist = pointers.size >= 2 ? pointerSpan() : null;
       };
+
+      const onContextMenu = (e) => e.preventDefault?.();
 
       const onWheel = (e) => {
         e.preventDefault?.();
@@ -206,9 +268,11 @@ export function createOrbitCamera({ camera, motion } = {}) {
       canvas.addEventListener('lostpointercapture', onPointerUp);
       canvas.addEventListener('wheel', onWheel, { passive: false });
       canvas.addEventListener('dblclick', onDblClick);
+      canvas.addEventListener('contextmenu', onContextMenu);
 
       return () => {
         pointers.clear();
+        panPointerId = null;
         lastPinchDist = null;
         canvas.removeEventListener?.('pointerdown', onPointerDown);
         canvas.removeEventListener?.('pointermove', onPointerMove);
@@ -217,6 +281,7 @@ export function createOrbitCamera({ camera, motion } = {}) {
         canvas.removeEventListener?.('lostpointercapture', onPointerUp);
         canvas.removeEventListener?.('wheel', onWheel);
         canvas.removeEventListener?.('dblclick', onDblClick);
+        canvas.removeEventListener?.('contextmenu', onContextMenu);
       };
     },
   };

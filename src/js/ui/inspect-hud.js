@@ -3,7 +3,7 @@
 import { el, setText } from './dom.js';
 
 const BADGE_TEXT = 'Illustrative 3D model · driven by catalog parameters';
-const HINT_TEXT = 'Drag to orbit · Scroll to zoom · Esc to return';
+const HINT_TEXT = 'Drag orbit · Shift-drag/WASD pan · Scroll zoom in · Esc back';
 
 function normalizeText(value) {
   if (typeof value !== 'string') return '';
@@ -25,7 +25,7 @@ function normalizeFacts(facts) {
   return rows;
 }
 
-export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar } = {}) {
+export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar, onDrillDown } = {}) {
   const exitBtn = el('button', {
     type: 'button',
     id: 'inspect-exit',
@@ -66,9 +66,11 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     onclick: () => {
       if (focusedInfo?.canOpenStar && Number.isInteger(focusedInfo.starIndex)) {
         onOpenNeighborStar?.(focusedInfo.starIndex);
+      } else if (focusedInfo?.canOpenDetail && focusedInfo?.drillTarget) {
+        onDrillDown?.(focusedInfo);
       }
     },
-  }, 'Inspect star in 3D →');
+  }, 'Open 3D view →');
   openStarBtn.hidden = true;
 
   const badge = el('p', { id: 'inspect-badge', class: 'muted inspect-badge' }, BADGE_TEXT);
@@ -147,7 +149,12 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
   function applyCardContent(safe, isFocused = false) {
     focusedInfo = isFocused ? safe : null;
     focusBackBtn.hidden = !isFocused;
-    openStarBtn.hidden = !(isFocused && safe?.canOpenStar && Number.isInteger(safe?.starIndex));
+    const canStar = Boolean(isFocused && safe?.canOpenStar && Number.isInteger(safe?.starIndex));
+    const canDetail = Boolean(isFocused && safe?.canOpenDetail && safe?.drillTarget);
+    openStarBtn.hidden = !(canStar || canDetail);
+    if (!openStarBtn.hidden) {
+      setText(openStarBtn, canStar ? 'Inspect star in 3D →' : `Open ${safe.name} in 3D →`);
+    }
     const nameText = normalizeText(safe.title) || normalizeText(safe.name);
     setText(title, nameText);
 

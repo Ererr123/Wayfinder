@@ -29,11 +29,20 @@ test('famous binaries and planetary moons are populated with real data', () => {
   assert.ok(FAMOUS_BINARIES.length >= 8);
   assert.equal(SOLAR_SYSTEM_PLANETS.length, 9);
   assert.ok(hasRealMoons('saturn'));
+  assert.equal(PLANET_MOONS.saturn.length, 11);
   assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'titan'));
+  assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'mimas'));
+  assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'tethys'));
+  assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'dione'));
+  assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'hyperion'));
+  assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'phoebe' && m.periodDays < 0));
+  assert.equal(PLANET_MOONS.uranus.length, 6);
+  assert.equal(PLANET_MOONS.neptune.length, 4);
   assert.ok(getPlanetMoons('neptune').some((m) => m.id === 'triton' && m.periodDays < 0));
+  assert.equal(PLANET_MOONS.pluto.length, 5);
   assert.ok(getPlanetMoons('pluto').some((m) => m.id === 'charon'));
   assert.ok(getPlanetMoons('mars').some((m) => m.id === 'phobos'));
-  assert.equal(PLANET_MOONS.jupiter.length, 4);
+  assert.equal(PLANET_MOONS.jupiter.length, 7);
 
   const sirius = lookupStarSystem({ hip: 32349, name: 'Sirius' });
   assert.ok(sirius && sirius.companions[0].name === 'Sirius B');
