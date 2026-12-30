@@ -242,3 +242,30 @@ test('Horizons: the magnitude of every body', () => {
     assert.ok(off <= limit, `${id}: ${off.toFixed(3)} mag`);
   }
 });
+
+// JPL Horizons, quantity 12 (visibility code), geocentric, 1-minute steps: ssd.jpl.nasa.gov/api/horizons.api
+// /u is eclipsed and clear of the disc, /U also occulted, /p and /P part-way, /O occulted, /* clear.
+// Each row is the last minute before and the first after a partial eclipse phase (for Io in 2027,
+// which ends behind the disc, the first code without it). The first is well away from opposition
+// (elongation 69 to 91 degrees for April and October 2026).
+const ECLIPSES = [
+  ['io', '2026-01-10T14:22', 'U', '2026-01-10T14:27', '*'],
+  ['europa', '2026-04-05T08:58', 'u', '2026-04-05T09:03', '*'],
+  ['ganymede', '2026-04-06T15:48', '*', '2026-04-06T15:57', 'u'],
+  ['ganymede', '2026-04-06T19:13', 'u', '2026-04-06T19:23', '*'],
+  ['io', '2026-10-25T23:48', '*', '2026-10-25T23:53', 'u'],
+  ['europa', '2026-10-28T09:41', '*', '2026-10-28T09:46', 'u'],
+  ['io', '2027-02-11T01:02', 'U', '2027-02-11T01:07', '*'],
+];
+
+test('Horizons: Galilean eclipses start and end within its partial phase', () => {
+  const eph = createEphemeris();
+  for (const [id, t0, code0, t1, code1] of ECLIPSES) {
+    for (const [t, code] of [[t0, code0], [t1, code1]]) {
+      eph.update(Date.parse(`${t}Z`), 0, 0);
+      const moon = eph.byId(id);
+      assert.equal(moon.eclipsed, code.toLowerCase() === 'u', `${id} ${t} eclipsed`);
+      assert.equal(moon.hidden, code === 'U', `${id} ${t} hidden`);
+    }
+  }
+});

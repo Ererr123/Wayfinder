@@ -103,14 +103,15 @@ export function createBodySource(ephemeris) {
       let note = b.parent ? 'approximate' : null;
       if (id === 'moon' && eclipsed() < 0.99) note = 'in eclipse, approximate';
       const rows = [
-        row('Magnitude', 'magnitude', magnitude(id), note),
+        // Unlit in Jupiter's shadow: neither a brightness nor a phase would be true then.
+        ...(b.eclipsed ? [] : [row('Magnitude', 'magnitude', magnitude(id), note)]),
         id === 'moon'
           ? row('Distance', 'km', b.distAu * KM_PER_AU)
           : row('Distance', 'au', b.distAu),
         row('Apparent size', 'angle', 2 * b.angRadius * DEG),
       ];
       if (id === 'sun') return rows;
-      rows.push(row('Illuminated', 'percent', 100 * b.litFraction));
+      if (!b.eclipsed) rows.push(row('Illuminated', 'percent', 100 * b.litFraction));
       if (id === 'moon') {
         const phase = moonPhase(env.utcMs);
         rows.push(row('Phase', 'text', phase.name), row('Age', 'days', phase.ageDays));
@@ -133,15 +134,17 @@ export function createBodySource(ephemeris) {
     framingFov: (id) => framingFovOf(ephemeris, id),
 
     notice(id) {
-      return ephemeris.byId(id)?.hidden ? 'Hidden behind Jupiter.' : null;
+      const b = ephemeris.byId(id);
+      if (b?.hidden) return 'Hidden behind Jupiter.';
+      return b?.eclipsed ? "In Jupiter's shadow." : null;
     },
 
-    // Refilled in place; a hidden moon is given a magnitude no limit reaches.
+    // Refilled in place; a hidden or eclipsed moon is given a magnitude no limit reaches.
     pickables() {
       for (let i = 0; i < n; i++) {
         const b = bodies[i];
         pickSet.pos.set(b.pos, 3 * i);
-        pickSet.mag[i] = b.hidden || !computed(b) ? 99 : b.mag;
+        pickSet.mag[i] = b.hidden || b.eclipsed || !computed(b) ? 99 : b.mag;
         pickSet.radius[i] = b.angRadius;
       }
       return pickSets;

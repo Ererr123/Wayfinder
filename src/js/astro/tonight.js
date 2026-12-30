@@ -4,6 +4,7 @@
 import * as Astronomy from 'astronomy-engine';
 import { SHOWERS } from '../data/showers.js';
 import { eclipseSteps } from './eclipse-search.js';
+import { eclipseFactorAt } from './eclipse.js';
 import { extinctionMag } from './extinction.js';
 import { worldToAzAlt } from './frames.js';
 import { hourlyRate, isActive, nextLongitude, radiantAt, shownZhr, sunLongitudeAt } from './meteors.js';
@@ -57,7 +58,7 @@ function moonSeen(time, observer) {
 }
 
 // The sky every 10 minutes while the Sun is down, aligned on LMT so that best times are round.
-function* sampleSteps(night, latDeg, lonDeg, bortle) {
+export function* sampleSteps(night, latDeg, lonDeg, bortle) {
   const samples = [];
   if (night.fromMs === null) return samples;
   const observer = new Astronomy.Observer(latDeg, lonDeg, 0);
@@ -66,8 +67,9 @@ function* sampleSteps(night, latDeg, lonDeg, bortle) {
   let utcMs = night.startMs + Math.ceil((night.fromMs - night.startMs) / SAMPLE_MS) * SAMPLE_MS;
   for (; utcMs <= night.toMs && samples.length < MAX_SAMPLES; utcMs += SAMPLE_MS) {
     model.update(utcMs, latDeg, lonDeg);
-    const moon = moonSeen(makeTime(utcMs), observer);
-    const moonNl = moonSkyBrightness(moon.altDeg, moon.phaseAngleDeg);
+    const time = makeTime(utcMs);
+    const moon = moonSeen(time, observer);
+    const moonNl = moonSkyBrightness(moon.altDeg, moon.phaseAngleDeg, eclipseFactorAt(time));
     samples.push({
       utcMs,
       sunAltDeg: model.state.sunAltDeg,

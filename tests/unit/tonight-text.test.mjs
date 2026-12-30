@@ -77,22 +77,29 @@ test('a shower row is a sentence', () => {
 });
 
 test('an eclipse below the horizon cannot be chosen, or is seen at another moment', () => {
-  const lunar = { kind: 'total', peakMs: at(16, 52), beginMs: at(15), endMs: at(18, 30), bestMs: null, visible: false };
+  const lunar = {
+    kind: 'total', peakMs: at(16, 52), beginMs: at(15), endMs: at(18, 30), magnitude: 1.25,
+    bestMs: null, bestAt: null, bestMagnitude: null, visible: false,
+  };
   const hidden = eclipseText('lunar', lunar, time, date);
   assert.equal(hidden.title, 'Total lunar eclipse, 29 December 2026');
   assert.deepEqual(hidden.lines, ['Not visible from here.']);
   assert.equal(hidden.bestMs, null);
 
-  const late = eclipseText('lunar', { ...lunar, visible: true, bestMs: at(18, 30) }, time, date);
-  assert.equal(late.lines[1], 'The Moon is below the horizon at the peak; best at 18:30.');
+  const late = eclipseText('lunar', {
+    ...lunar, visible: true, bestMs: at(17, 44), bestAt: 'rise', bestMagnitude: 0.62,
+  }, time, date);
+  assert.equal(late.lines[1], 'The Moon is below the horizon at the peak; most is seen at moonrise, 17:44. '
+    + 'Umbral magnitude 0.62 then, 1.25 at the peak.');
   assert.equal(late.warning, null);
 
   const solar = eclipseText('solar', {
-    kind: 'partial', peakMs: at(7), beginMs: at(6), endMs: at(8), bestMs: at(8), obscuration: 0.424,
+    kind: 'partial', peakMs: at(7), beginMs: at(6), endMs: at(8), bestMs: at(8), obscuration: 0.55,
+    bestAt: 'end', bestObscuration: 0.424, visible: true,
   }, time, date);
   assert.equal(solar.title, 'Partial solar eclipse, 29 December 2026');
   assert.match(solar.lines[0], /^From here: 42% of the Sun covered\. From 06:00 to 08:00/);
-  assert.equal(solar.lines[1], 'The Sun is below the horizon at the peak; best at 08:00.');
+  assert.equal(solar.lines[1], 'The Sun is below the horizon at the peak; most is seen at 08:00. At the peak 55% is covered.');
   assert.equal(solar.warning, SOLAR_WARNING);
   assert.equal(solar.bestMs, at(8));
 });

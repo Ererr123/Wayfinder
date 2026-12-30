@@ -23,5 +23,13 @@
       "from": "2028-06-01", "latDeg": -23, "lonDeg": 86, "kind": "partial", "peak": "2028-07-06T18:19:40Z", "durationMin": 141.5, "visible": true },
     { "what": "penumbral", "url": "https://eclipse.gsfc.nasa.gov/LEcat5/LE2001-2100.html",
       "from": "2027-02-01", "latDeg": 10, "lonDeg": 15, "kind": "penumbral", "peak": "2027-02-20T23:12:50Z", "durationMin": 241.0, "visible": true }
+  ],
+  "localNote": "U.S. Naval Observatory local circumstances: the sunrise, sunset or maximum at which the most is seen, and the obscuration at maximum, even when that is below the horizon.",
+  "local": [
+    {"url": "https://aa.usno.navy.mil/api/eclipses/solar/date?date=2023-10-14&coords=30,-155&height=10", "date": "2023-10-14", "latDeg": 30, "lonDeg": -155, "event": "rise", "time": "2023-10-14T16:21Z", "obscuration": 0.258},
+    {"url": "https://aa.usno.navy.mil/api/eclipses/solar/date?date=2021-6-10&coords=40,-80&height=10", "date": "2021-6-10", "latDeg": 40, "lonDeg": -80, "event": "rise", "time": "2021-06-10T09:51Z", "obscuration": 0.753},
+    {"url": "https://aa.usno.navy.mil/api/eclipses/solar/date?date=2024-4-8&coords=44,-10&height=10", "date": "2024-4-8", "latDeg": 44, "lonDeg": -10, "event": "set", "time": "2024-04-08T19:16Z", "obscuration": 0.957},
+    {"url": "https://aa.usno.navy.mil/api/eclipses/solar/date?date=2024-4-8&coords=50,-5&height=10", "date": "2024-4-8", "latDeg": 50, "lonDeg": -5, "event": "set", "time": "2024-04-08T19:04Z", "obscuration": 0.854},
+    {"url": "https://aa.usno.navy.mil/api/eclipses/solar/date?date=2024-4-8&coords=40,-105&height=10", "date": "2024-4-8", "latDeg": 40, "lonDeg": -105, "event": "peak", "time": "2024-04-08T18:40:38Z", "obscuration": 0.644}
   ]
 }

@@ -1,4 +1,6 @@
 // Geometry of solar and lunar eclipses, pure.
+import * as Astronomy from 'astronomy-engine';
+import { KM_PER_AU } from '../data/bodies.js';
 
 const SUN_RADIUS_KM = 695700;
 // astronomy-engine's lunar-eclipse Earth: mean radius 6371 km plus 88 km for the atmosphere.
@@ -85,4 +87,10 @@ export function eclipseFactor({ axisDistKm, umbraKm, penumbraKm }, moonRadiusKm 
     }
   }
   return Math.min(1, sum / (RINGS * SPOKES) + 1e-4);
+}
+
+// The same for an instant (an astronomy-engine time), for callers with no ephemeris at hand.
+export function eclipseFactorAt(time) {
+  const km = (v) => [v.x * KM_PER_AU, v.y * KM_PER_AU, v.z * KM_PER_AU];
+  return eclipseFactor(earthShadow(km(Astronomy.GeoVector('Sun', time, true)), km(Astronomy.GeoMoon(time))));
 }

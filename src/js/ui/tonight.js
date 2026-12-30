@@ -106,24 +106,28 @@ export function eclipseText(sort, eclipse, time, date) {
   const title = `${KINDS[eclipse.kind]} ${sort} eclipse, ${fullDate(date(eclipse.peakMs))}`;
   const span = `From ${time(eclipse.beginMs)} to ${time(eclipse.endMs)}, peak ${time(eclipse.peakMs)}.`;
   const lines = [];
-  if (solar) {
-    const covered = eclipse.obscuration < 0.01 ? 'Less than 1%' : percent(eclipse.obscuration);
-    lines.push(`From here: ${covered} of the Sun covered. ${span}`);
-    if (eclipse.bestMs !== eclipse.peakMs) {
-      lines.push(`The Sun is below the horizon at the peak; best at ${time(eclipse.bestMs)}.`);
+  if (!eclipse.visible) {
+    lines.push('Not visible from here.');
+  } else {
+    // What is to be seen from here, which the peak may promise too much of.
+    lines.push(solar ? `From here: ${percent(eclipse.bestObscuration)} of the Sun covered. ${span}` : span);
+    if (eclipse.bestAt !== 'peak') {
+      const body = solar ? 'Sun' : 'Moon';
+      const rising = solar ? 'sunrise, ' : 'moonrise, ';
+      const setting = solar ? 'sunset, ' : 'moonset, ';
+      const event = { rise: rising, set: setting }[eclipse.bestAt] ?? '';
+      const amount = solar
+        ? `At the peak ${percent(eclipse.obscuration)} is covered.`
+        : `${eclipse.kind === 'penumbral' ? 'Penumbral' : 'Umbral'} magnitude ${eclipse.bestMagnitude.toFixed(2)} then, ${eclipse.magnitude.toFixed(2)} at the peak.`;
+      lines.push(`The ${body} is below the horizon at the peak; most is seen at ${event}${time(eclipse.bestMs)}. ${amount}`);
     }
-  } else if (eclipse.visible) {
-    lines.push(span);
-    if (eclipse.bestMs !== eclipse.peakMs) {
-      lines.push(`The Moon is below the horizon at the peak; best at ${time(eclipse.bestMs)}.`);
-    }
-  } else lines.push('Not visible from here.');
+  }
   return {
     title,
     lines,
     warning: solar ? SOLAR_WARNING : null,
     body: solar ? 'sun' : 'moon',
-    bestMs: solar || eclipse.visible ? eclipse.bestMs : null,
+    bestMs: eclipse.bestMs,
   };
 }
 

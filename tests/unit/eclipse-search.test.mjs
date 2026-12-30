@@ -66,3 +66,36 @@ test('the stepped search finds what the library finds', () => {
 test('nothing is listed after the year 3000', () => {
   assert.deepEqual(find(Date.UTC(3001, 0, 1), 40, 0), { lunar: null, solar: null });
 });
+
+test('the best moment is the most to be seen: at sunrise or sunset when the peak is hidden', () => {
+  for (const c of nasa.local) {
+    const { solar } = find(Date.parse(c.time) - 5 * 86400000, c.latDeg, c.lonDeg);
+    const where = `${c.date} ${c.latDeg} ${c.lonDeg}`;
+    assert.equal(solar.bestAt, c.event, where);
+    assert.ok(off(solar.bestMs, c.time) <= 1, `${where}: ${off(solar.bestMs, c.time)} min`);
+    assert.ok(Math.abs(solar.obscuration - c.obscuration) <= 0.005, `${where}: ${solar.obscuration}`);
+    if (c.event === 'peak') assert.equal(solar.bestObscuration, solar.obscuration);
+    else assert.ok(solar.bestObscuration > 0 && solar.bestObscuration < solar.obscuration - 0.02, where);
+  }
+});
+
+test('a lunar eclipse whose peak is below the horizon gives the magnitude at moonrise', () => {
+  // USNO: the Moon rises at 00:44 UT on 21 February at 40 N, 105 W.
+  const { lunar } = find(Date.parse('2027-02-15'), 40, -105);
+  assert.equal(lunar.bestAt, 'rise');
+  assert.ok(off(lunar.bestMs, '2027-02-21T00:44:00Z') <= 1);
+  assert.ok(lunar.bestMagnitude > 0.01 && lunar.bestMagnitude < lunar.magnitude);
+  // NASA: umbral magnitude 0.389 on 6 July 2028.
+  assert.ok(Math.abs(find(Date.parse('2028-07-01'), -23, 86).lunar.magnitude - 0.389) < 0.01);
+});
+
+test('an eclipse with under 1% to be seen is not visible', () => {
+  for (const [from, lat, lon] of [['2024-04-01', 50, -5], ['2028-01-20', 40, -105], ['2027-02-15', 40, -105]]) {
+    for (const eclipse of Object.values(find(Date.parse(from), lat, lon))) {
+      const seen = eclipse.bestObscuration ?? eclipse.bestMagnitude;
+      assert.equal(eclipse.visible, seen !== null);
+      assert.equal(eclipse.bestMs === null, !eclipse.visible);
+      if (eclipse.visible) assert.ok(seen >= 0.01);
+    }
+  }
+});

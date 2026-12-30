@@ -49,4 +49,10 @@ test('pickables are refilled in place and skip hidden moons', () => {
   ephemeris.byId('io').hidden = true;
   assert.equal(source.pickables()[0].mag[set.ids.indexOf('io')], 99);
   assert.equal(source.notice('io', env), 'Hidden behind Jupiter.');
+  ephemeris.byId('europa').eclipsed = true;
+  assert.equal(source.pickables()[0].mag[set.ids.indexOf('europa')], 99);
+  assert.equal(source.notice('europa', env), "In Jupiter's shadow.");
+  const labels = source.rows('europa', env).map((r) => r.label);
+  assert.ok(!labels.includes('Magnitude') && !labels.includes('Illuminated'), 'unlit: no brightness, no phase');
+  assert.ok(labels.includes('Distance'));
 });

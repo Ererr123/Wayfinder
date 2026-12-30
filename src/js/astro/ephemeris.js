@@ -121,6 +121,7 @@ function record(body) {
     bodyToEqj: new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]),
     ringTiltDeg: null,
     hidden: false,
+    eclipsed: false,
     bv: body.bv,
   };
 }
@@ -214,6 +215,29 @@ export function createEphemeris() {
     return across / jupiter.angRadius ** 2 + (along * along) / polar ** 2 < 1;
   }
 
+  // A moon is eclipsed when it is beyond Jupiter from the Sun and its centre is inside Jupiter's
+  // flattened outline as the Sun sees it: the middle of the fade, with the penumbra ignored.
+  // `rel` is the moon's offset from Jupiter in AU.
+  function isEclipsed(rel, jupiter) {
+    const jv = vectors.get('jupiter');
+    let sx = jv[0] - sunVec[0], sy = jv[1] - sunVec[1], sz = jv[2] - sunVec[2];
+    const d = Math.hypot(sx, sy, sz) || 1;
+    sx /= d;
+    sy /= d;
+    sz /= d;
+    const behind = rel[0] * sx + rel[1] * sy + rel[2] * sz;
+    if (behind <= 0) return false;
+    const m = jupiter.bodyToEqj;
+    const axisDot = m[2] * sx + m[5] * sy + m[8] * sz;
+    const n = Math.sqrt(Math.max(0, 1 - axisDot * axisDot)) || 1;
+    const along = (rel[0] * m[2] + rel[1] * m[5] + rel[2] * m[8] - behind * axisDot) / n;
+    const across = Math.max(0, rel[0] ** 2 + rel[1] ** 2 + rel[2] ** 2 - behind ** 2 - along ** 2);
+    const equatorial = jupiter.radiusKm / KM_PER_AU;
+    const ratio = jupiter.polarRatio;
+    const polar = equatorial * Math.sqrt(axisDot * axisDot + ratio * ratio * (1 - axisDot * axisDot));
+    return across / equatorial ** 2 + (along * along) / polar ** 2 < 1;
+  }
+
   function placeMoon(id) {
     const b = index.get(id);
     const jupiter = index.get('jupiter');
@@ -230,6 +254,7 @@ export function createEphemeris() {
     // Tidally locked and drawn plain: Jupiter's orientation is close enough.
     b.bodyToEqj.set(jupiter.bodyToEqj);
     b.hidden = isHidden(b, jupiter);
+    b.eclipsed = isEclipsed(offset, jupiter);
   }
 
   return {

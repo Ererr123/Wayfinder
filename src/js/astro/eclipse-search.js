@@ -2,6 +2,7 @@
 // The library's searches loop until they find an eclipse, which can take over 50 ms. So the new and
 // full moons are walked here, one per step, and the library is called only for one that will do.
 import * as Astronomy from 'astronomy-engine';
+import { earthShadow, obscuration } from './eclipse.js';
 
 const J2000_MS = 946728000000;
 const DAY_MS = 86400000;
@@ -13,7 +14,9 @@ const MOON_RADIUS_KM = 1737.4;
 const SHADOW_EARTH_KM = 6459;
 const PRUNE_LAT_DEG = 1.8;
 const PEAK_WINDOW_DAYS = 0.2;
-const MOON_UP_DEG = -34 / 60;
+const HORIZON_DEG = -34 / 60;
+// Less than this is not worth calling visible.
+const LEAST_SEEN = 0.01;
 
 const makeTime = (utcMs) => Astronomy.MakeTime((utcMs - J2000_MS) / DAY_MS);
 const toMs = (time) => Math.round(J2000_MS + time.ut * DAY_MS);
@@ -98,6 +101,57 @@ function* walkMoons(phase, utcMs, take) {
   }
 }
 
+// Rise and set as the Moon rows have them: the upper limb, with refraction.
+function upAt(body, radiusKm, utcMs, observer) {
+  const { altDeg, distAu } = altitude(body, makeTime(utcMs), observer);
+  return altDeg + Math.asin(radiusKm / (distAu * Astronomy.KM_PER_AU)) / DEG > HORIZON_DEG;
+}
+
+// Magnitude of a lunar eclipse at an instant: how far the Moon's diameter is inside the shadow.
+function lunarMagnitude(utcMs, kind) {
+  const time = makeTime(utcMs);
+  const km = ({ x, y, z }) => [x, y, z].map((c) => c * Astronomy.KM_PER_AU);
+  const shadow = earthShadow(km(Astronomy.GeoVector('Sun', time, true)), km(Astronomy.GeoMoon(time)));
+  const radiusKm = kind === 'penumbral' ? shadow.penumbraKm : shadow.umbraKm;
+  return Math.max(0, (radiusKm + MOON_RADIUS_KM - shadow.axisDistKm) / (2 * MOON_RADIUS_KM));
+}
+
+// Share of the Sun's disc covered, as the observer sees it.
+function solarShare(utcMs, observer) {
+  const time = makeTime(utcMs);
+  const sun = Astronomy.Equator('Sun', time, observer, true, true).vec;
+  const moon = Astronomy.Equator('Moon', time, observer, true, true).vec;
+  const far = (v) => Math.hypot(v.x, v.y, v.z);
+  const cos = (sun.x * moon.x + sun.y * moon.y + sun.z * moon.z) / (far(sun) * far(moon));
+  const radius = (km, v) => Math.asin(km / (far(v) * Astronomy.KM_PER_AU));
+  return obscuration(Math.acos(Math.min(1, cos)), radius(SUN_RADIUS_KM, sun), radius(MOON_RADIUS_KM, moon));
+}
+
+// The moment with the most to see while the body is up: the peak, or else a rising, a setting or an
+// end of the eclipse, whichever shows most. Null if it is never up. The share falls away from the
+// peak on both sides, so no other moment can show more.
+function* bestSeen(body, radiusKm, observer, beginMs, peakMs, endMs, share) {
+  if (upAt(body, radiusKm, peakMs, observer)) return { ms: peakMs, at: 'peak', share: null };
+  const seen = [];
+  for (const [at, ms] of [['begin', beginMs], ['end', endMs]]) {
+    if (upAt(body, radiusKm, ms, observer)) seen.push({ ms, at });
+  }
+  for (const [at, direction] of [['rise', +1], ['set', -1]]) {
+    // From both halves: near the poles one side of the peak may have its own rising or setting.
+    for (const [from, to] of [[beginMs, peakMs], [peakMs, endMs]]) {
+      yield;
+      const found = Astronomy.SearchRiseSet(body, observer, direction, makeTime(from), (to - from) / DAY_MS);
+      if (found) seen.push({ ms: toMs(found), at });
+    }
+  }
+  let best = null;
+  for (const moment of seen) {
+    moment.share = share(moment.ms);
+    if (!best || moment.share > best.share) best = moment;
+  }
+  return best;
+}
+
 function lunarAt(utcMs, latDeg, lonDeg) {
   const observer = new Astronomy.Observer(latDeg, lonDeg, 0);
   return function* take(fullMoon) {
@@ -110,16 +164,16 @@ function lunarAt(utcMs, latDeg, lonDeg) {
     const endMs = peakMs + halfMs;
     if (endMs < utcMs) return null;
     yield;
-    const [begin, peak, end] = [beginMs, peakMs, endMs].map((ms) => {
-      const { altDeg, distAu } = altitude('Moon', makeTime(ms), observer);
-      // Upper limb and refraction, the rule of moonrise.
-      const radiusDeg = Math.asin(MOON_RADIUS_KM / (distAu * Astronomy.KM_PER_AU)) / DEG;
-      return { ms, altDeg, up: altDeg + radiusDeg > MOON_UP_DEG };
-    });
-    const best = peak.up ? peak : [begin, end].filter((e) => e.up).sort((a, b) => b.altDeg - a.altDeg)[0];
+    const share = (ms) => lunarMagnitude(ms, found.kind);
+    const magnitude = share(peakMs);
+    const best = yield* bestSeen('Moon', MOON_RADIUS_KM, observer, beginMs, peakMs, endMs, share);
+    const bestMagnitude = best ? best.share ?? magnitude : 0;
+    const visible = bestMagnitude >= LEAST_SEEN;
     return {
-      kind: found.kind, peakMs, beginMs, endMs,
-      bestMs: best?.ms ?? null, visible: best !== undefined,
+      kind: found.kind, peakMs, beginMs, endMs, magnitude, visible,
+      bestMs: visible ? best.ms : null,
+      bestAt: visible ? best.at : null,
+      bestMagnitude: visible ? bestMagnitude : null,
     };
   };
 }
@@ -134,20 +188,26 @@ function solarAt(utcMs, latDeg, lonDeg) {
     if (!sunUpAtContact(depth, near.ut, observer)) return null;
     yield;
     const found = Astronomy.SearchLocalSolarEclipse(newMoon.AddDays(-1), observer);
-    const events = [found.peak, found.partial_begin, found.partial_end]
-      .map((e) => ({ ms: toMs(e.time), altDeg: e.altitude }));
-    const [peak, begin, end] = events;
-    if (end.ms < utcMs) return null;
-    const best = peak.altDeg > 0 ? peak : (begin.altDeg > end.altDeg ? begin : end);
+    const [peakMs, beginMs, endMs] = [found.peak, found.partial_begin, found.partial_end].map((e) => toMs(e.time));
+    if (endMs < utcMs) return null;
+    yield;
+    const share = (ms) => Math.min(found.obscuration, solarShare(ms, observer));
+    const best = yield* bestSeen('Sun', SUN_RADIUS_KM, observer, beginMs, peakMs, endMs, share);
+    const bestObscuration = best ? best.share ?? found.obscuration : 0;
+    const visible = bestObscuration >= LEAST_SEEN;
     return {
-      kind: found.kind, peakMs: peak.ms, beginMs: begin.ms, endMs: end.ms,
-      bestMs: best.ms, obscuration: found.obscuration,
+      kind: found.kind, peakMs, beginMs, endMs, obscuration: found.obscuration, visible,
+      bestMs: visible ? best.ms : null,
+      bestAt: visible ? best.at : null,
+      bestObscuration: visible ? bestObscuration : null,
     };
   };
 }
 
-// lunar = { kind, peakMs, beginMs, endMs, bestMs, visible }, with bestMs null when not visible.
-// solar = { kind, peakMs, beginMs, endMs, bestMs, obscuration }, always with the Sun up for part.
+// lunar = { kind, peakMs, beginMs, endMs, magnitude, bestMs, bestAt, bestMagnitude, visible }
+// solar = { kind, peakMs, beginMs, endMs, obscuration, bestMs, bestAt, bestObscuration, visible }
+// The best moment is the most of the eclipse to be seen from the site; bestAt is 'peak', 'rise',
+// 'set', 'begin' or 'end'. When under 1% is to be seen, visible is false and the three are null.
 // kind is the library's: 'penumbral', 'partial', 'annular' or 'total'. Either is null past 3000.
 export function* eclipseSteps(utcMs, latDeg, lonDeg) {
   const lunar = yield* walkMoons(180, utcMs, lunarAt(utcMs, latDeg, lonDeg));

@@ -1,6 +1,7 @@
 // Meteor showers as an object source. Ids are the IMO three-letter codes. The radiant moves with
 // the date, so update(utcMs) must be called before position().
 import * as Astronomy from 'astronomy-engine';
+import { eclipseFactorAt } from '../astro/eclipse.js';
 import { hourlyRate, isActive, nextLongitude, radiantAt, shownZhr, sunLongitudeAt } from '../astro/meteors.js';
 import { moonDrop, moonLoss, moonSkyBrightness } from '../astro/moonlight.js';
 import { nakedEyeLimit, nightLuminance, twilightLimitOffset } from '../astro/night-sky.js';
@@ -24,7 +25,7 @@ function moonAt(env) {
   const eq = Astronomy.Equator(Astronomy.Body.Moon, time, observer, true, true);
   const { altitude } = Astronomy.Horizon(time, observer, eq.ra, eq.dec);
   const { phase_angle: phaseAngleDeg, phase_fraction: lit } = Astronomy.Illumination(Astronomy.Body.Moon, time);
-  return { altDeg: altitude, phaseAngleDeg, lit };
+  return { altDeg: altitude, phaseAngleDeg, lit, eclipseFactor: eclipseFactorAt(time) };
 }
 
 export function createShowerSource(showers = SHOWERS) {
@@ -40,7 +41,7 @@ export function createShowerSource(showers = SHOWERS) {
     const bortle = env.bortle ?? 4;
     const moon = moonAt(env);
     const night = nightLuminance(90, bortle);
-    const moonNl = moonSkyBrightness(moon.altDeg, moon.phaseAngleDeg);
+    const moonNl = moonSkyBrightness(moon.altDeg, moon.phaseAngleDeg, moon.eclipseFactor);
     const limitWith = (drop) => Math.min(6.5, nakedEyeLimit(bortle) - drop) + twilightLimitOffset(env.sky.sunAltDeg);
     // The drawn meteors follow the drawn stars; the rate given in words is the observer's.
     const limit = limitWith(moonDrop(night, moonNl));
