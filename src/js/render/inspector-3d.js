@@ -6,6 +6,7 @@ import { createDsoModel } from './models/dso-model.js';
 import { createExoticModel } from './models/exotic-model.js';
 import { createSmallBodyModel } from './models/small-body-model.js';
 import { createStarModel } from './models/star-model.js';
+import { createSystemModel } from './models/system-model.js';
 import { createOrbitCamera } from './orbit-camera.js';
 
 const STARFIELD_COUNT = 1200;
@@ -94,7 +95,7 @@ function createBackdropStars() {
   };
 }
 
-function cameraConfigFor(model) {
+function cameraConfigFor(model, built = null) {
   if (!model) return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
   switch (model.type) {
     case 'star':
@@ -125,6 +126,13 @@ function cameraConfigFor(model) {
         return { defaultDist: 5.8, minDist: 1.6, maxDist: 18, yaw: 0.52, pitch: 0.26 };
       }
       return { defaultDist: 3.2, minDist: 1.35, maxDist: 10, yaw: 0.35, pitch: 0.16 };
+    case 'system': {
+      const r = built?.maxRadius ?? (model.mode === 'planet-moons' ? 5.2 : 11.5);
+      const dist = model.mode === 'planet-moons' ? Math.max(7.2, r * 2.05) : Math.max(12.5, r * 1.95);
+      const ts = model.mode === 'planet-moons' ? model.bodyModel?.toSun : null;
+      const yaw = ts && Math.hypot(ts[0], ts[2]) > 1e-4 ? Math.atan2(ts[0], ts[2]) + 0.52 : 0.48;
+      return { defaultDist: dist, minDist: 2.2, maxDist: dist * 2.4, yaw, pitch: model.mode === 'planet-moons' ? 0.36 : 0.62 };
+    }
     default:
       return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
   }
@@ -137,6 +145,7 @@ function buildModel(model, moonTexture) {
     case 'smallbody': return createSmallBodyModel(model);
     case 'dso': return createDsoModel(model);
     case 'exotic': return createExoticModel(model);
+    case 'system': return createSystemModel(model);
     default: return null;
   }
 }
@@ -144,6 +153,8 @@ function buildModel(model, moonTexture) {
 export function createInspector3d({ motion, moonTexture = null } = {}) {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 500);
   const orbit = createOrbitCamera({ camera, motion });
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
 
   let scene = null;
   let backdrop = null;
@@ -153,6 +164,8 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
   let height = 1;
   let pixelRatio = 1;
   let detachEvents = null;
+  let detachPick = null;
+  let focusCallback = null;
   let introElapsed = INTRO_DURATION_S;
 
   function clearModel() {
@@ -185,7 +198,7 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
     activeParams = params;
     scene.add(built.group);
 
-    const cfg = cameraConfigFor(params.model);
+    const cfg = cameraConfigFor(params.model, built);
     orbit.configure({
       ...cfg,
       autoRotate: !motion?.reduced,
@@ -198,9 +211,55 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
     return true;
   }
 
+  function switchModel(model) {
+    if (!activeParams || !model) return false;
+    const built = buildModel(model, moonTexture);
+    if (!built) return false;
+    ensureScene();
+    if (activeModel) {
+      scene.remove(activeModel.group);
+      activeModel.dispose();
+    }
+    activeModel = built;
+    activeParams = { ...activeParams, model };
+    scene.add(built.group);
+    const cfg = cameraConfigFor(model, built);
+    orbit.configure({ ...cfg, autoRotate: !motion?.reduced });
+    orbit.update(0);
+    const instant = Boolean(motion?.reduced || motion?.frozen);
+    introElapsed = instant ? INTRO_DURATION_S : 0;
+    focusCallback?.(null);
+    return true;
+  }
+
+  function pickAtClient(clientX, clientY, canvas) {
+    if (!activeModel?.pickTargets?.length || !canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(ndc, camera);
+    const meshes = activeModel.pickTargets.map((t) => t.mesh);
+    const hits = raycaster.intersectObjects(meshes, false);
+    if (!hits.length) {
+      activeModel.highlightTarget?.(null);
+      focusCallback?.(null);
+      return null;
+    }
+    const target = activeModel.pickTargets.find((t) => t.mesh === hits[0].object) ?? null;
+    if (target) {
+      activeModel.highlightTarget?.(target);
+      focusCallback?.(target.info);
+      return target.info;
+    }
+    return null;
+  }
+
   function close() {
     detachEvents?.();
     detachEvents = null;
+    detachPick?.();
+    detachPick = null;
     clearModel();
     introElapsed = INTRO_DURATION_S;
   }
@@ -210,11 +269,44 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
     get params() { return activeParams; },
 
     open,
+    switchModel,
     close,
+    setFocusCallback(fn) { focusCallback = fn; },
+    clearFocus() {
+      activeModel?.highlightTarget?.(null);
+      focusCallback?.(null);
+    },
+    getPickTargets() {
+      return activeModel?.pickTargets?.map((t) => t.info) ?? [];
+    },
+    focusTargetByIndex(idx) {
+      const target = activeModel?.pickTargets?.[idx];
+      if (!target) return null;
+      activeModel.highlightTarget?.(target);
+      focusCallback?.(target.info);
+      return target.info;
+    },
 
     attachEvents(canvas) {
       detachEvents?.();
+      detachPick?.();
       detachEvents = canvas ? orbit.attachEvents(canvas) : null;
+      if (canvas) {
+        let downX = 0;
+        let downY = 0;
+        const onDown = (e) => { downX = e.clientX; downY = e.clientY; };
+        const onUp = (e) => {
+          if (Math.hypot(e.clientX - downX, e.clientY - downY) <= 6) {
+            pickAtClient(e.clientX, e.clientY, canvas);
+          }
+        };
+        canvas.addEventListener('pointerdown', onDown);
+        canvas.addEventListener('pointerup', onUp);
+        detachPick = () => {
+          canvas.removeEventListener('pointerdown', onDown);
+          canvas.removeEventListener('pointerup', onUp);
+        };
+      }
       return detachEvents;
     },
 

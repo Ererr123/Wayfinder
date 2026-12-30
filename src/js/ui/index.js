@@ -79,7 +79,7 @@ function installNightFilter() {
 export function initUi(ctx) {
   const {
     store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris, pinSource,
-    smallBodies, dsoSource, exoticSource,
+    smallBodies, dsoSource, exoticSource, exoplanetSource,
   } = ctx;
   const root = document.getElementById('ui');
   const page = document.documentElement;
@@ -272,13 +272,19 @@ export function initUi(ctx) {
       view.setInspect3dRotate?.(next);
       inspectHud.setRotating(next);
     },
+    onSwitchView: (v) => {
+      if (v?.model) view.switchInspect3dModel?.(v.model);
+    },
+    onClearFocus: () => view.clearInspect3dFocus?.(),
   });
+  view.setInspect3dFocusCallback?.((info) => inspectHud.showFocusInfo(info));
 
   function enterInspect3d(selection) {
     if (!selection || !view.openInspect3d) return false;
     const dsoEntry = selection.kind === 'dso' ? dsoSource?.entry?.(selection.id) ?? null : null;
     const exoticEntry = selection.kind === 'exotic' ? exoticSource?.entry?.(selection.id) ?? null : null;
-    const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry });
+    const exoHost = selection.kind === 'exosystem' ? exoplanetSource?.entry?.(selection.id) ?? null : null;
+    const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry, exoHost });
     if (!params) return false;
     overlays.close();
     if (!view.openInspect3d(params)) return false;

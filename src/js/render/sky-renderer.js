@@ -1086,6 +1086,11 @@ export function createSkyRenderer({
       controller.setEnabled(true);
       labelDirty = true;
     },
+    switchInspect3dModel: (model) => inspector3d.switchModel(model),
+    setInspect3dFocusCallback: (fn) => inspector3d.setFocusCallback(fn),
+    clearInspect3dFocus: () => inspector3d.clearFocus(),
+    getInspect3dTargets: () => inspector3d.getPickTargets(),
+    focusInspect3dTarget: (idx) => inspector3d.focusTargetByIndex(idx),
     resetInspect3d: () => inspector3d.reset(),
     setInspect3dRotate: (on) => inspector3d.setAutoRotate(on),
     isInspect3dOpen: () => inspector3d.isOpen,

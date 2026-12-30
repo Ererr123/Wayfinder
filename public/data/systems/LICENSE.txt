@@ -1,0 +1,7 @@
+NASA Exoplanet Archive — Planetary Systems Composite Parameters (pscomppars)
+Source: https://exoplanetarchive.ipac.caltech.edu/
+Operator: NASA Exoplanet Science Institute (Caltech/IPAC)
+Citation: NASA Exoplanet Archive, IPAC/Caltech (DOI: 10.26133/NEA13)
+Data Policy: Publicly accessible scientific catalog for research and educational use.
+Reproduce: python scripts/data/build_exoplanets.py
+Snapshot: 4877 host systems, 6488 confirmed exoplanets (605 hosts / 857 planets cross-matched to HYG v4.2).

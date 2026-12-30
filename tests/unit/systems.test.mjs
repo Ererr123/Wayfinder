@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import {
+  FAMOUS_BINARIES,
+  PLANET_MOONS,
+  SOLAR_SYSTEM_PLANETS,
+  getPlanetMoons,
+  hasRealMoons,
+  lookupStarSystem,
+} from '../../src/js/data/systems.js';
+import { buildInspectParams } from '../../src/js/astro/inspect-params.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+
+test('exoplanets.json contains full real NASA Exoplanet Archive snapshot', () => {
+  const raw = JSON.parse(readFileSync(join(ROOT, 'public/data/systems/exoplanets.json'), 'utf8'));
+  assert.ok(raw.hostCount >= 4000, `expected >=4000 hosts, got ${raw.hostCount}`);
+  assert.ok(raw.planetCount >= 5500, `expected >=5500 planets, got ${raw.planetCount}`);
+  assert.ok(raw.matchedHyghosts >= 500, `expected >=500 HYG matches, got ${raw.matchedHyghosts}`);
+  const trappist = raw.hosts.find((h) => h.n === 'TRAPPIST-1');
+  assert.ok(trappist, 'TRAPPIST-1 present');
+  assert.equal(trappist.p.length, 7);
+});
+
+test('famous binaries and planetary moons are populated with real data', () => {
+  assert.ok(FAMOUS_BINARIES.length >= 8);
+  assert.equal(SOLAR_SYSTEM_PLANETS.length, 9);
+  assert.ok(hasRealMoons('saturn'));
+  assert.ok(getPlanetMoons('saturn').some((m) => m.id === 'titan'));
+  assert.ok(getPlanetMoons('neptune').some((m) => m.id === 'triton' && m.periodDays < 0));
+  assert.ok(getPlanetMoons('pluto').some((m) => m.id === 'charon'));
+  assert.ok(getPlanetMoons('mars').some((m) => m.id === 'phobos'));
+  assert.equal(PLANET_MOONS.jupiter.length, 4);
+
+  const sirius = lookupStarSystem({ hip: 32349, name: 'Sirius' });
+  assert.ok(sirius && sirius.companions[0].name === 'Sirius B');
+
+  const alphaCen = lookupStarSystem({ hip: 71683, name: 'Rigil Kentaurus' });
+  assert.ok(alphaCen && alphaCen.companions.length === 2);
+});
+
+test('solitary stars show honest empty catalog note with zero simulated planets', () => {
+  const params = buildInspectParams(
+    { kind: 'star', id: 99999 },
+    {
+      catalog: {
+        getStar: () => ({ id: 99999, hip: null, hd: null, name: 'Fake Lonely', mag: 8.1, ci: 0.65, spect: 'G2V', distPc: 50 }),
+      },
+    },
+  );
+  assert.equal(params.model.type, 'star');
+  assert.equal(params.views, undefined);
+  assert.match(params.catalogNote, /No confirmed exoplanets or companions/i);
+});

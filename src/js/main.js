@@ -7,6 +7,7 @@ import { loadStarCatalog } from './data/star-catalog.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
 import { createDeepSkySource } from './objects/deep-sky-source.js';
+import { createExoplanetSource } from './objects/exoplanet-source.js';
 import { createExoticSource } from './objects/exotic-source.js';
 import { createPinSource } from './objects/pin-source.js';
 import { createObjectRegistry } from './objects/registry.js';
@@ -81,6 +82,7 @@ async function init() {
   }
   const dsoSource = createDeepSkySource(loadDeepSkyData);
   const exoticSource = createExoticSource();
+  const exoplanetSource = createExoplanetSource(import.meta.env.BASE_URL);
   const showerSource = createShowerSource();
   let objects = null;
   const pinSource = createPinSource({
@@ -94,6 +96,7 @@ async function init() {
     createConstellationSource(catalog, figures),
     dsoSource,
     exoticSource,
+    exoplanetSource,
     createSmallBodySource(smallBodies, smallBodyJson),
     showerSource,
     pinSource,
@@ -222,6 +225,7 @@ async function init() {
     smallBodies,
     dsoSource,
     exoticSource,
+    exoplanetSource,
     view,
     url,
     sky: sky.state,
@@ -278,12 +282,20 @@ async function init() {
   let firstFrameMs = 0;
   let markReady;
   let dsoReady = null;
+  let exoReady = null;
   function startDeepSkyLoad() {
     dsoReady ??= dsoSource.ready().catch((err) => {
       console.warn(err);
       dsoReady = null;
     });
     return dsoReady;
+  }
+  function startExoplanetLoad() {
+    exoReady ??= exoplanetSource.ready().catch((err) => {
+      console.warn(err);
+      exoReady = null;
+    });
+    return exoReady;
   }
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
@@ -295,6 +307,7 @@ async function init() {
     });
     if (store.get().settings.boundaries) maybeLoadBoundaries();
     startDeepSkyLoad();
+    startExoplanetLoad();
   }
 
   function frame(timestampMs) {
@@ -310,10 +323,12 @@ async function init() {
         firstFrameMs = performance.now();
         maybeLoadBoundaries();
         startDeepSkyLoad();
+        startExoplanetLoad();
       } else if (url.test) {
         const waits = [];
         if (boundariesPromise) waits.push(boundariesPromise);
         if (dsoReady) waits.push(dsoReady);
+        if (exoReady) waits.push(exoReady);
         if (waits.length) {
           Promise.allSettled(waits).then(() => markReady({ catalogReadyMs, firstFrameMs }));
         } else {

@@ -2,6 +2,9 @@
 // small-body, and deep-sky entries. Zero external dependencies; never fabricates unknown facts.
 import { BODIES, SATURN_RINGS } from '../data/bodies.js';
 import { EXOTIC_TYPE_LABELS } from '../data/exotics.js';
+import {
+  SOLAR_SYSTEM_PLANETS, getPlanetMoons, hasRealMoons, lookupStarSystem,
+} from '../data/systems.js';
 import { bvToKelvin, spectralToBv, starRgb } from './star-color.js';
 import { pcToLy } from './units.js';
 
@@ -262,6 +265,64 @@ function buildStarParams(selection, catalog) {
     { label: 'Radius', value: !radiusEstimated ? `${fmtSolar(radiusSolar)} R☉` : '—' },
   ];
 
+  const sys = lookupStarSystem(star);
+  const starModel = {
+    type: 'star',
+    starId,
+    spectralClass,
+    lumClass,
+    lumGroup,
+    bv,
+    bvDerived,
+    tempK,
+    tempDerived: true,
+    rgb,
+    lumSolar,
+    radiusSolar,
+    radiusEstimated,
+    ...surface,
+    seed: hashSeed(`star:${starId}`),
+  };
+
+  if (sys) {
+    const exoCount = sys.exoplanets.length;
+    const compCount = sys.companions.length;
+    const sysFacts = [...facts];
+    if (exoCount > 0) sysFacts.push({ label: 'Confirmed planets', value: String(exoCount) });
+    if (compCount > 0) sysFacts.push({ label: 'Companions', value: String(compCount) });
+    const sysModel = {
+      type: 'system',
+      mode: 'star-system',
+      id: `star:${starId}`,
+      hostName: title,
+      hostSubtitle: subtitle,
+      hostFacts: facts,
+      starRgb: rgb,
+      lumSolar: sys.exoHost?.lumSolar ?? lumSolar,
+      planets: sys.exoplanets,
+      companions: sys.companions,
+      isSolarSystem: false,
+    };
+    const countLabel = [
+      exoCount > 0 ? `${exoCount} confirmed planet${exoCount === 1 ? '' : 's'}` : null,
+      compCount > 0 ? `${compCount} companion${compCount === 1 ? '' : 's'}` : null,
+    ].filter(Boolean).join(' · ');
+    return {
+      kind: 'star',
+      id: selection.id,
+      title,
+      subtitle,
+      facts: sysFacts,
+      scaleNote: `${countLabel} · Orbit distances log-scaled; sizes exaggerated`,
+      defaultView: 'system',
+      views: [
+        { id: 'system', label: 'System', model: sysModel },
+        { id: 'globe', label: 'Star', model: starModel },
+      ],
+      model: sysModel,
+    };
+  }
+
   return {
     kind: 'star',
     id: selection.id,
@@ -269,23 +330,8 @@ function buildStarParams(selection, catalog) {
     subtitle,
     facts,
     scaleNote,
-    model: {
-      type: 'star',
-      starId,
-      spectralClass,
-      lumClass,
-      lumGroup,
-      bv,
-      bvDerived,
-      tempK,
-      tempDerived: true,
-      rgb,
-      lumSolar,
-      radiusSolar,
-      radiusEstimated,
-      ...surface,
-      seed: hashSeed(`star:${starId}`),
-    },
+    catalogNote: 'No confirmed exoplanets or companions in catalog.',
+    model: starModel,
   };
 }
 
@@ -303,39 +349,59 @@ function buildBodyParams(selection, ephemeris) {
   if (id === 'sun') {
     const bv = def?.bv ?? 0.656;
     const rgb = starRgb(bv, 'G2V', [1, 1, 1]);
+    const sunFacts = [
+      { label: 'Diameter', value: diamStr },
+      { label: 'Distance', value: distStr },
+      { label: 'Magnitude', value: magStr },
+      { label: 'Type', value: 'G2V main-sequence star' },
+    ];
+    const starModel = {
+      type: 'star',
+      starId: 'sun',
+      spectralClass: 'G',
+      lumClass: 'V',
+      lumGroup: 'main_sequence',
+      bv,
+      bvDerived: false,
+      tempK: SOLAR_TEMP_K,
+      tempDerived: false,
+      rgb,
+      lumSolar: 1,
+      radiusSolar: 1,
+      radiusEstimated: false,
+      cellScale: 5.8,
+      cellContrast: 0.28,
+      spotStrength: 0.22,
+      coronaStrength: 0.55,
+      limbDarkening: 0.55,
+      seed: hashSeed('body:sun'),
+    };
+    const solarSysModel = {
+      type: 'system',
+      mode: 'star-system',
+      id: 'body:sun',
+      hostName: 'Sun',
+      hostSubtitle: 'G2V · Solar System',
+      hostFacts: sunFacts,
+      starRgb: [1.0, 0.90, 0.68],
+      lumSolar: 1,
+      planets: SOLAR_SYSTEM_PLANETS,
+      companions: [],
+      isSolarSystem: true,
+    };
     return {
       kind: 'body',
       id: 'sun',
       title: 'Sun',
       subtitle: 'G2V · Star',
-      facts: [
-        { label: 'Diameter', value: diamStr },
-        { label: 'Distance', value: distStr },
-        { label: 'Magnitude', value: magStr },
-        { label: 'Type', value: 'G2V main-sequence star' },
+      facts: [...sunFacts, { label: 'Planets', value: '8 + Pluto' }],
+      scaleNote: `1× Sun radius (${diamStr}) · Orbit distances log-scaled`,
+      defaultView: 'system',
+      views: [
+        { id: 'system', label: 'System', model: solarSysModel },
+        { id: 'globe', label: 'Star', model: starModel },
       ],
-      scaleNote: `1× Sun radius (${diamStr} diameter)`,
-      model: {
-        type: 'star',
-        starId: 'sun',
-        spectralClass: 'G',
-        lumClass: 'V',
-        lumGroup: 'main_sequence',
-        bv,
-        bvDerived: false,
-        tempK: SOLAR_TEMP_K,
-        tempDerived: false,
-        rgb,
-        lumSolar: 1,
-        radiusSolar: 1,
-        radiusEstimated: false,
-        cellScale: 5.8,
-        cellContrast: 0.28,
-        spotStrength: 0.22,
-        coronaStrength: 0.55,
-        limbDarkening: 0.55,
-        seed: hashSeed('body:sun'),
-      },
+      model: solarSysModel,
     };
   }
 
@@ -397,6 +463,47 @@ function buildBodyParams(selection, ephemeris) {
       : `Diameter ${diamStr}`)
     : 'Scaled 3D globe';
 
+  const bodyModel = {
+    type: 'body',
+    bodyId: id,
+    kindIndex,
+    eqKm,
+    polarRatio,
+    toSun,
+    bodyToEqj,
+    hasRings,
+    ringTiltDeg,
+    moons,
+    isMoon,
+    seed: hashSeed(`body:${id}`),
+  };
+
+  if (hasRealMoons(id)) {
+    const moonCatalog = getPlanetMoons(id);
+    const moonsModel = {
+      type: 'system',
+      mode: 'planet-moons',
+      bodyId: id,
+      hostName: title,
+      bodyModel,
+      moons: moonCatalog,
+    };
+    return {
+      kind: 'body',
+      id,
+      title,
+      subtitle,
+      facts: [...facts, { label: 'Catalog moons', value: String(moonCatalog.length) }],
+      scaleNote,
+      defaultView: 'globe',
+      views: [
+        { id: 'globe', label: 'Globe', model: bodyModel },
+        { id: 'moons', label: 'Moons', model: moonsModel },
+      ],
+      model: bodyModel,
+    };
+  }
+
   return {
     kind: 'body',
     id,
@@ -404,20 +511,7 @@ function buildBodyParams(selection, ephemeris) {
     subtitle,
     facts,
     scaleNote,
-    model: {
-      type: 'body',
-      bodyId: id,
-      kindIndex,
-      eqKm,
-      polarRatio,
-      toSun,
-      bodyToEqj,
-      hasRings,
-      ringTiltDeg,
-      moons,
-      isMoon,
-      seed: hashSeed(`body:${id}`),
-    },
+    model: bodyModel,
   };
 }
 
@@ -591,7 +685,62 @@ function buildExoticParams(selection, exoticEntry) {
   };
 }
 
-export function buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry } = {}) {
+function buildExoSystemParams(selection, exoHost) {
+  if (!exoHost) return null;
+  const tempK = Number.isFinite(exoHost.teff) ? exoHost.teff : 5400;
+  const bv = clamp(4600 / Math.max(2000, tempK) - 0.1, -0.3, 2.0);
+  const rgb = starRgb(bv, null, [1, 0.92, 0.78]);
+  const facts = [
+    { label: 'Confirmed planets', value: String(exoHost.planets.length) },
+  ];
+  if (Number.isFinite(exoHost.teff)) facts.push({ label: 'Star temp.', value: `${fmtInt(exoHost.teff)} K` });
+  if (Number.isFinite(exoHost.radSolar)) facts.push({ label: 'Star radius', value: `${exoHost.radSolar.toFixed(2)} R☉` });
+  if (Number.isFinite(exoHost.massSolar)) facts.push({ label: 'Star mass', value: `${exoHost.massSolar.toFixed(2)} M☉` });
+  if (Number.isFinite(exoHost.lumSolar)) facts.push({ label: 'Luminosity', value: `${fmtSolar(exoHost.lumSolar)} L☉` });
+
+  const sysModel = {
+    type: 'system',
+    mode: 'star-system',
+    id: `exo:${exoHost.name}`,
+    hostName: exoHost.name,
+    hostSubtitle: 'NASA Exoplanet Archive host star',
+    hostFacts: facts,
+    starRgb: rgb,
+    lumSolar: exoHost.lumSolar,
+    planets: exoHost.planets,
+    companions: [],
+    isSolarSystem: false,
+  };
+  const starModel = {
+    type: 'star',
+    starId: exoHost.name,
+    spectralClass: tempK < 3900 ? 'M' : tempK < 5200 ? 'K' : tempK < 6000 ? 'G' : tempK < 7500 ? 'F' : 'A',
+    tempK,
+    rgb,
+    cellScale: tempK < 4000 ? 3.2 : 5.6,
+    cellContrast: tempK < 4000 ? 0.44 : 0.28,
+    spotStrength: 0.28,
+    coronaStrength: 0.52,
+    limbDarkening: 0.58,
+    seed: hashSeed(`exo:${exoHost.name}`),
+  };
+  return {
+    kind: 'exosystem',
+    id: exoHost.name,
+    title: exoHost.name,
+    subtitle: `Exoplanet system · ${exoHost.planets.length} confirmed`,
+    facts,
+    scaleNote: 'Click any planet to inspect · Orbit distances log-scaled',
+    defaultView: 'system',
+    views: [
+      { id: 'system', label: 'System', model: sysModel },
+      { id: 'globe', label: 'Star', model: starModel },
+    ],
+    model: sysModel,
+  };
+}
+
+export function buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry, exoHost } = {}) {
   if (!selection || !selection.kind) return null;
   switch (selection.kind) {
     case 'star':
@@ -604,6 +753,8 @@ export function buildInspectParams(selection, { catalog, ephemeris, smallBodies,
       return buildDsoParams(selection, dsoEntry);
     case 'exotic':
       return buildExoticParams(selection, exoticEntry);
+    case 'exosystem':
+      return buildExoSystemParams(selection, exoHost);
     default:
       return null;
   }

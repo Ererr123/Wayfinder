@@ -136,19 +136,24 @@ test('white dwarf spectral class D is recognized', () => {
   assert.ok(res.model.radiusSolar < 0.05);
 });
 
-test('sun returns a star descriptor with exact solar constants', () => {
+test('sun lands on Solar System orrery and exposes star globe with exact solar constants', () => {
   const res = buildInspectParams(
     { kind: 'body', id: 'sun' },
     { ephemeris: { byId: () => ({ id: 'sun', name: 'Sun', distAu: 1.0, mag: -26.74 }) } },
   );
   assert.equal(res.kind, 'body');
-  assert.equal(res.model.type, 'star');
-  assert.equal(res.model.tempK, 5778);
-  assert.equal(res.model.radiusSolar, 1);
-  assert.equal(res.model.spectralClass, 'G');
-  assert.equal(res.model.cellScale, 5.8);
-  assert.equal(res.model.coronaStrength, 0.55);
-  assert.equal(res.facts.length, 4);
+  assert.equal(res.model.type, 'system');
+  assert.equal(res.model.isSolarSystem, true);
+  assert.equal(res.model.planets.length, 9);
+  const starView = res.views.find((v) => v.id === 'globe');
+  assert.ok(starView);
+  assert.equal(starView.model.type, 'star');
+  assert.equal(starView.model.tempK, 5778);
+  assert.equal(starView.model.radiusSolar, 1);
+  assert.equal(starView.model.spectralClass, 'G');
+  assert.equal(starView.model.cellScale, 5.8);
+  assert.equal(starView.model.coronaStrength, 0.55);
+  assert.equal(res.facts.length, 5);
 });
 
 test('planets, Saturn rings, Jupiter moons, and Earth Moon map correctly', () => {

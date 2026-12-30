@@ -234,7 +234,7 @@ export function initInspector({
     measureBtn.hidden = !onMeasure || !hasPos;
     const canInspect = Boolean(onInspect3d)
       && (selection.kind === 'star' || selection.kind === 'body' || selection.kind === 'smallbody'
-        || selection.kind === 'dso' || selection.kind === 'exotic');
+        || selection.kind === 'dso' || selection.kind === 'exotic' || selection.kind === 'exosystem');
     inspect3dBtn.hidden = !canInspect;
     const shared = sharedRows(source, selection.id);
     currentAltitude = shared.altitude;

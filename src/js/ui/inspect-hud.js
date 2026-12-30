@@ -25,7 +25,7 @@ function normalizeFacts(facts) {
   return rows;
 }
 
-export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {}) {
+export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus } = {}) {
   const exitBtn = el('button', {
     type: 'button',
     id: 'inspect-exit',
@@ -34,6 +34,17 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {})
     onclick: () => onExit?.(),
   }, '← Back to sky');
   exitBtn.style.pointerEvents = 'auto';
+
+  const focusBackBtn = el('button', {
+    type: 'button',
+    id: 'inspect-focus-back',
+    class: 'inspect-focus-back',
+    onclick: () => {
+      onClearFocus?.();
+      if (baseParams) applyCardContent(baseParams);
+    },
+  }, '← Back to system');
+  focusBackBtn.hidden = true;
 
   const title = el('h2', { id: 'inspect-title', class: 'inspect-title' });
   const subtitle = el('p', { id: 'inspect-subtitle', class: 'muted inspect-subtitle' });
@@ -45,14 +56,26 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {})
   const scaleNote = el('p', { id: 'inspect-scale', class: 'muted inspect-scale' });
   scaleNote.hidden = true;
 
+  const catalogNote = el('p', { id: 'inspect-note', class: 'inspect-note' });
+  catalogNote.hidden = true;
+
   const badge = el('p', { id: 'inspect-badge', class: 'muted inspect-badge' }, BADGE_TEXT);
 
   const card = el('aside', {
     id: 'inspect-card',
     class: 'surface inspect-card',
     'aria-label': 'Object parameters',
-  }, title, subtitle, factsList, scaleNote, badge);
+  }, focusBackBtn, title, subtitle, factsList, scaleNote, catalogNote, badge);
   card.style.pointerEvents = 'auto';
+
+  const modeToggle = el('div', {
+    id: 'inspect-mode-toggle',
+    class: 'surface inspect-mode-toggle',
+    role: 'group',
+    'aria-label': '3D view mode',
+  });
+  modeToggle.style.pointerEvents = 'auto';
+  modeToggle.hidden = true;
 
   const resetBtn = el('button', {
     type: 'button',
@@ -85,7 +108,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {})
     class: 'inspect-hud',
     role: 'region',
     'aria-label': '3D object inspection',
-  }, exitBtn, card, controls);
+  }, exitBtn, modeToggle, card, controls);
   Object.assign(element.style, {
     position: 'fixed',
     inset: '0',
@@ -98,6 +121,53 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {})
   let factKeys = '';
   let factCells = [];
   let rotating = true;
+  let baseParams = null;
+  let activeViewId = null;
+
+  function applyCardContent(safe, isFocused = false) {
+    focusBackBtn.hidden = !isFocused;
+    const nameText = normalizeText(safe.title) || normalizeText(safe.name);
+    setText(title, nameText);
+
+    const subText = normalizeText(safe.subtitle);
+    setText(subtitle, subText);
+    subtitle.hidden = !subText;
+
+    setFacts(safe.facts);
+
+    const scaleText = isFocused ? '' : (normalizeText(safe.scaleNote) || normalizeText(safe.scale));
+    setText(scaleNote, scaleText);
+    scaleNote.hidden = !scaleText;
+
+    const noteText = isFocused ? '' : normalizeText(safe.catalogNote);
+    setText(catalogNote, noteText);
+    catalogNote.hidden = !noteText;
+  }
+
+  function renderModeToggle(views, currentId) {
+    if (!Array.isArray(views) || views.length < 2) {
+      modeToggle.hidden = true;
+      modeToggle.replaceChildren();
+      return;
+    }
+    modeToggle.hidden = false;
+    modeToggle.replaceChildren(...views.map((v) => {
+      const btn = el('button', {
+        type: 'button',
+        id: `inspect-view-${v.id}`,
+        class: 'inspect-mode-btn',
+        'aria-pressed': String(v.id === currentId),
+        onclick: () => {
+          if (v.id === activeViewId) return;
+          activeViewId = v.id;
+          renderModeToggle(views, activeViewId);
+          applyCardContent(baseParams, false);
+          onSwitchView?.(v);
+        },
+      }, v.label);
+      return btn;
+    }));
+  }
 
   function setFacts(facts) {
     const rows = normalizeFacts(facts);
@@ -123,26 +193,29 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {})
   }
 
   function show(params, isAutoRotating) {
-    const safe = params && typeof params === 'object' ? params : {};
-    const nameText = normalizeText(safe.title) || normalizeText(safe.name);
-    setText(title, nameText);
-
-    const subText = normalizeText(safe.subtitle);
-    setText(subtitle, subText);
-    subtitle.hidden = !subText;
-
-    setFacts(safe.facts);
-
-    const scaleText = normalizeText(safe.scaleNote) || normalizeText(safe.scale);
-    setText(scaleNote, scaleText);
-    scaleNote.hidden = !scaleText;
-
+    baseParams = params && typeof params === 'object' ? params : {};
+    activeViewId = baseParams.defaultView ?? baseParams.views?.[0]?.id ?? null;
+    applyCardContent(baseParams, false);
+    renderModeToggle(baseParams.views, activeViewId);
     setRotating(isAutoRotating === undefined ? rotating : isAutoRotating);
     element.hidden = false;
   }
 
+  function showFocusInfo(info) {
+    if (!baseParams) return;
+    if (!info) {
+      applyCardContent(baseParams, false);
+      return;
+    }
+    applyCardContent(info, true);
+  }
+
   function hide() {
     element.hidden = true;
+    modeToggle.hidden = true;
+    focusBackBtn.hidden = true;
+    baseParams = null;
+    activeViewId = null;
   }
 
   function isVisible() {
@@ -152,6 +225,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate } = {})
   return {
     element,
     show,
+    showFocusInfo,
     hide,
     setRotating,
     isVisible,
