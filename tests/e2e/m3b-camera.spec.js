@@ -125,14 +125,16 @@ for (const [label, prepare] of [
   });
 }
 
-test('double click or double tap halves the field of view about the point', async ({ page }, info) => {
+test('double click or double tap on a star halves the field of view and brings the star nearer the middle', async ({ page }, info) => {
   await openMoving(page, rigel());
   const before = await star(page, 'Rigel');
   const press = () => (touch(info) ? page.touchscreen.tap(before.x, before.y) : page.mouse.click(before.x, before.y));
   await press();
   await press();
   await expect.poll(async () => (await state(page)).fov).toBe(35);
-  near(await star(page, 'Rigel'), before, 3, 'the tapped point moved');
+  const { width, height } = page.viewportSize();
+  const off = (p) => Math.hypot(p.x - width / 2, p.y - height / 2);
+  expect(off(await star(page, 'Rigel'))).toBeLessThan(off(before) * 0.6);
 });
 
 // ---- Real touches: CDP input goes through the browser's own gesture handling ----

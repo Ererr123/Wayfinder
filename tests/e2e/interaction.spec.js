@@ -101,7 +101,9 @@ test('wheel zooms the sky within limits and not over a panel', async ({ page }, 
   await open(page);
   await page.mouse.move(700, 450);
   await page.mouse.wheel(0, -5000);
-  await expect.poll(async () => (await state(page)).fov).toBe(1);
+  await expect.poll(async () => (await state(page)).fov).toBeLessThan(1);
+  for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -5000);
+  await expect.poll(async () => (await state(page)).fov).toBe(0.002);
   await page.mouse.wheel(0, 50000);
   await expect.poll(async () => (await state(page)).fov).toBe(100);
   await page.locator('#timebar').hover();

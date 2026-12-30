@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, open, test } from './helpers.js';
 
-const shots = join('C:\\Users\\djpal\\OneDrive\\Documents\\GitHub\\Wayfinder', 'tests', 'screenshots');
+const shots = 'tests/screenshots';
 mkdirSync(shots, { recursive: true });
 
 const waitFrames = (page, count = 3) => page.evaluate((n) => new Promise((resolve) => {

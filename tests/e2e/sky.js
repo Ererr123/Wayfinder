@@ -15,9 +15,9 @@ export function sun(iso) {
 }
 export const sunAzimuth = (iso) => sun(iso).az;
 
-// First whole minute of the evening of 2026-12-15 (LMT) at which the Sun has sunk to `alt`.
-export function sunAt(alt) {
-  let t = Date.parse('2026-12-15T19:00:00Z');
+// First whole minute of the evening of `day` (LMT) at which the Sun has sunk to `alt`.
+export function sunAt(alt, day = '2026-12-15') {
+  let t = Date.parse(`${day}T19:00:00Z`);
   while (sun(new Date(t).toISOString()).alt > alt) t += 60000;
   return new Date(t).toISOString().replace('.000', '');
 }

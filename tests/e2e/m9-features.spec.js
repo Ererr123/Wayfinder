@@ -71,7 +71,8 @@ test('angular separation ruler measures Betelgeuse to Rigel and clears with Esc'
   await expect(page.locator('#info-panel')).toBeVisible();
 });
 
-test('eyepiece FOV overlay scales cleanly and follows night vision', async ({ page }) => {
+test('eyepiece FOV overlay scales cleanly and follows night vision', async ({ page }, info) => {
+  test.skip(info.project.use.hasTouch, 'mouse and keyboard, in desktop coordinates');
   await open(page, { t: NIGHT, fov: 20 });
   await page.click('#open-layers');
   await page.selectOption('#layer-eyepiece', 'bino7x50');

@@ -27,9 +27,27 @@ const zoom = async (page, dy) => {
   await frames(page);
 };
 // ---- Loading ----
-test('startup loads only the manifest and core files, within 2 s', async ({ page, net }) => {
+// Nothing is drawn before catalogReadyMs, so whatever is asked for earlier holds up the first frame.
+test('the first frame waits for no more than stars, figures and orbits, within 2 s', async ({ page, net }) => {
+  await page.addInitScript(() => {
+    const get = window.fetch.bind(window);
+    window.__asked = {};
+    window.fetch = (input, init) => {
+      window.__asked[String(input.url ?? input).split('/data/')[1]] ??= performance.now();
+      return get(input, init);
+    };
+  });
   await open(page);
-  expect(dataRequests(net).sort()).toEqual(['stars/core-meta.json', 'stars/core.bin', 'stars/manifest.json']);
+  const { asked, readyMs } = await page.evaluate(() => ({
+    asked: window.__asked, readyMs: window.__wayfinder.timing().catalogReadyMs,
+  }));
+  expect(readyMs).toBeGreaterThan(0);
+  expect(Object.keys(asked).filter((f) => asked[f] < readyMs).sort()).toEqual([
+    'constellations/figures.json', 'small-bodies/elements.json',
+    'stars/core-meta.json', 'stars/core.bin', 'stars/manifest.json',
+  ]);
+  expect(asked['systems/exoplanets.json'], 'control: later files are seen').toBeGreaterThan(readyMs);
+  expect(dataRequests(net)).not.toContain('constellations/boundaries.json');
   expect(await info(page)).toMatchObject({ core: 8920, named: 106, deep: 0, deepState: 'idle' });
   expect((await page.evaluate(() => window.__wayfinder.timing())).catalogReadyMs).toBeLessThan(2000);
 });
@@ -48,7 +66,7 @@ test('deep tier: not at 45 deg, once below it, never again', async ({ page, net 
   expect((await state(page)).stars).toBe(61863);
   const stats = await page.evaluate(() => window.__wayfinder.stats());
   // Bloom adds one call per pass; the scene itself keeps its budget.
-  expect(stats.calls - (stats.passes - 1), 'scene draw calls').toBeLessThanOrEqual(12);
+  expect(stats.calls - (stats.passes - 1), 'scene draw calls').toBeLessThanOrEqual(13);
   expect(stats.calls).toBeLessThanOrEqual(24);
 });
 

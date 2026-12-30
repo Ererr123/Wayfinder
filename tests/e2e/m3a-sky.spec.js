@@ -48,18 +48,23 @@ test('zenith: darkens in order, never brightens, matches the model; blue by day'
   console.log('zenith', JSON.stringify(series), 'night', night.lum.toFixed(4));
 });
 
+// The model has no Moon, so compare on an evening without one (new Moon 2026-12-09 00:52 UTC).
+// On 2026-12-15 a crescent is up; m5-solar-system.spec.js covers its light.
+const MOONLESS = '2026-12-09';
+
 test('horizon sky towards and away from the Sun matches the model; warmer under the Sun', async ({ page }) => {
+  const dusk = (alt) => sunAt(alt, MOONLESS);
   for (const offset of [0, 180]) {
-    const view = (sunAzimuth(sunAt(-4)) + offset) % 360;
-    await open(page, { ...bare, t: sunAt(-1), az: view, alt: 15 });
+    const view = (sunAzimuth(dusk(-4)) + offset) % 360;
+    await open(page, { ...bare, t: dusk(-1), az: view, alt: 15 });
     for (const h of CHECKED) {
-      const iso = sunAt(h);
+      const iso = dusk(h);
       await setTime(page, iso);
       matches(await skyAt(page, view, 8, 12), predictedSky(8, view, iso), `az ${offset} from Sun, Sun ${h}`);
     }
   }
   const at = async (offset) => {
-    const iso = sunAt(-4);
+    const iso = dusk(-4);
     const az = (sunAzimuth(iso) + offset) % 360;
     await open(page, { ...bare, t: iso, az, alt: 15 });
     return skyAt(page, az, 7, 15);
@@ -112,8 +117,9 @@ test('the treeline is darker than the sky above it in all six states', async ({ 
 });
 
 test('playback: the sky never jumps while the Sun crosses the horizon', async ({ page }) => {
-  const start = sunAt(1.5);
-  const az = Math.round(sun(start).az);
+  // The clock runs while the app loads, so start well above the horizon.
+  const start = sunAt(8);
+  const az = Math.round(sun(sunAt(1.5)).az);
   await open(page, { ...bare, t: start, rate: 600, az, alt: 20 });
   // One sample set per frame until the Sun is well down.
   const frames = await page.evaluate((az) => new Promise((done) => {

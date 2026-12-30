@@ -13,7 +13,8 @@ async function waitFrames(page, n = 4) {
   }), n);
 }
 
-test('3D inspect enters from Inspector button, orbits on drag, and Esc restores exact sky view', async ({ page }) => {
+test('3D inspect enters from Inspector button, orbits on drag, and Esc restores exact sky view', async ({ page }, info) => {
+  test.skip(info.project.use.hasTouch, 'mouse and keyboard, in desktop coordinates');
   await open(page, { t: NIGHT, az: 180, alt: 40, fov: 60 });
   await choose(page, 'Betelgeuse');
   const before = await page.evaluate(() => {

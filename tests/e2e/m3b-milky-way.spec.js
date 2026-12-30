@@ -110,7 +110,7 @@ test('no seam along any galactic meridian', async ({ page }) => {
       o = horizontal(galactic(L, 0), t, site);
     }
     expect(o.alt).toBeGreaterThan(45);
-    await open(page, view(site, t, o.az, o.alt, { atmosphere: 0, fov: 40, bloom: 0 }));
+    await open(page, view(site, t, o.az, o.alt, { atmosphere: 0, fov: 40, bloom: 0, deepSky: 0 }));
     await hideOverlays(page);
     const bs = Array.from({ length: 281 }, (_, i) => -14 + i / 10);
     const lines = [];

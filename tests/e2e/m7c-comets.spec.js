@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, open, test } from './helpers.js';
 
-const shots = join('C:\\Users\\djpal\\OneDrive\\Documents\\GitHub\\Wayfinder', 'tests', 'screenshots');
+const shots = 'tests/screenshots';
 mkdirSync(shots, { recursive: true });
 
 test('C/2020 F3 NEOWISE July 2020: bright coma, anti-solar ion tail, curved dust tail, search', async ({ page }) => {

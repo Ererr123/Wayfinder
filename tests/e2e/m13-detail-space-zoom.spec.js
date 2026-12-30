@@ -80,7 +80,8 @@ test('M13 2K textured planets, Solar System orrery, Pleiades named 3D stars, Rig
   await page.screenshot({ path: join(shots, 'm13-rigel-space.png') });
 });
 
-test('M13 selection-anchored zoom converges on selected star from wide FOV', async ({ page }) => {
+test('M13 selection-anchored zoom converges on selected star from wide FOV', async ({ page }, info) => {
+  test.skip(info.project.use.hasTouch, 'mouse and keyboard, in desktop coordinates');
   await open(page, { t: NIGHT, az: 180, alt: 40, fov: 65 });
   await choose(page, 'Betelgeuse');
   await waitFrames(page, 4);

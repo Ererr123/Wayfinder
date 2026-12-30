@@ -64,10 +64,11 @@ test('a constellation turns the view; one below the horizon says so and does not
   const s = await state(page);
   expect(s.az).toBeGreaterThan(130);
   expect(s.az).toBeLessThan(230);
-  expect(s.selection).toBeNull();
+  expect(s.selection).toEqual({ kind: 'constellation', id: 'Ori' });
   const rows = await search(page, 'Sagittarius');
-  await rows.filter({ hasText: 'Constellation' }).first().click();
-  await expect(page.locator('#palette')).toContainText('Sagittarius is below the horizon');
+  await rows.filter({ hasText: 'Archer' }).first().click();
+  await expect(page.locator('#info-panel')).toContainText('Sagittarius');
+  await expect(page.locator('#info-panel')).toContainText('Below the horizon');
   expect((await state(page)).az).toBe(s.az);
 });
 

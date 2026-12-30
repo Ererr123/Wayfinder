@@ -9,9 +9,7 @@ test('layers: closed at first, and every control reaches the settings', async ({
   await open(page);
   await gone(page, 'layers');
   await page.locator('#open-layers').click();
-  await expect(page.locator('#layer-constellationNames')).toHaveCount(0);
-  await expect(page.locator('#layer-equator')).toHaveCount(0);
-  for (const key of ['atmosphere', 'landscape', 'lines', 'twinkle', 'milkyWay', 'bloom', 'nightVision']) {
+  for (const key of ['atmosphere', 'landscape', 'lines', 'constellationNames', 'equator', 'twinkle', 'milkyWay', 'bloom', 'nightVision']) {
     const before = (await settings(page))[key];
     await page.locator(`#layer-${key}`).click();
     expect((await settings(page))[key], key).toBe(!before);
