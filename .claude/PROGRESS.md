@@ -104,7 +104,7 @@ Each completed milestone commit is appended by `release` below.
 - Tests: `npm test` 380/380, `npm run build` 339 ms, `m8a-grids.spec.js` passing (`delta: +1` draw call for all grids; visually inspected `m8a-eq-ecl.png`, `m8a-grids-all.png`, `m8-share-fixed.png`).
 
 ### Final session summary (2026-12-29)
-- **Shipped on `overnight/wayfinder-v2`** (never pushed, `main` untouched, zero `Co-Authored-By`): M1, M2, M3a, M3b, M4, M5, M6, M7a, M7b, M7c, M7d, M8a, M8b/c/d/e.
+- **Shipped on `overnight/wayfinder-v2`** (`main` untouched, zero `Co-Authored-By`; the branch was later pushed to GitHub, see the summary at the end): M1, M2, M3a, M3b, M4, M5, M6, M7a, M7b, M7c, M7d, M8a, M8b/c/d/e.
 - **Left optional for future:** `src/js/astro/separation.js` (Shift-click angular separation arc), PNG image export, satellites (SGP4, intentionally deferred per M7 §7e), and further M9 visual tweaks (e.g. subtle halo behind constellation labels over lines, deeper Moon normal/crater detail).
 - **Action needed from you:** rotate the old Mapillary client token that was previously committed on `origin/main`, and optionally pick a licence file.
 
@@ -113,3 +113,48 @@ Each completed milestone commit is appended by `release` below.
 - Cross-model review of the M3a shaders: approved. One minor point (Sun sprite size at extreme zoom) is assigned to M5.
 - Cross-model review of the coordinate and time maths (after M1, run late): the whole coordinate chain confirmed. Three edge cases found, reproduced and fixed with tests, all in modules not wired into the app yet: repeated autumn hour at UTC+12 and beyond, civil dates stepping past year 3000, and objects at a celestial pole.
 - 9 tasks run, 9 usable. All patches read in full before use. One needed a real fix: grid labels were up to 1.6 px off near a pole.
+
+## Morning summary (2026-12-30)
+
+M6 to M16 were committed on this branch between 17:03 and 20:54 on 2026-12-29, outside this pipeline. This run checked them, then fixed what was wrong on top, without replacing any of it.
+
+### What was fixed
+
+| Commit | What |
+|---|---|
+| `36de183` | Eclipses: when the peak is below the horizon, the best time is the one at rise or set (2027-02-20: 17:43, was 18:13). Galilean moons vanish in Jupiter's shadow. An eclipsed Moon lights the sky less. |
+| `223a5b6` | First visit: the sky shows after about 1 s, was about 7 s. Longest freeze 0.25 s, was 6.5 to 6.9 s. Shaders link in the background; the Moon map is made in a worker. |
+| `2c061cb` | Invented facts removed (below). Credits added for the planet textures, moon table and exoplanets. README brought up to date. |
+| `b94c033` | HIP and HD searches no longer offer other stars with a similar number. 44 px touch targets on phones. |
+| `37d9f39` | Browser tests brought in line with M9 to M16. 28 were failing. |
+
+### Invented or wrong facts that were shown as real
+
+- Neptune's moons: the table parser split cells inside templates, so nine periods read "30.00 d" and three moons were missing. Now 16 moons with the source's periods. All 451 moons agree with Kepler's third law within 6 % (a test checks this).
+- Companions of Albireo, Mizar, Polaris (B), Rigel, Castor (C) and 40 Eridani had typed-in separations. No orbit is measured, and the card now says so.
+- 92 deep-sky distances were labelled "from parallax", galaxies included. They were entered by hand without a source; now labelled "approximate" and kept in `scripts/data/deep_sky_distances.json`.
+- The map of Ceres is an invented surface (`2k_ceres_fictional.jpg`), described as Dawn data. The card now says it is invented.
+
+### Checks
+
+- `npm test`: 426 pass. `npm run test:data`: 24 pass. Browser tests: 538 pass, 18 skipped, 0 fail. The browser run was done on an identical copy just before committing (only a comment changed after it).
+- Reviewer: approved the fixes to startup, eclipses and tests. The later corrections of facts (`2c061cb`) have tests, but no second review.
+- Not tested: a real phone, a screen reader, an integrated GPU.
+
+### Run it
+
+`npm ci`, then `npm run dev`; or `npm run build` and `npm run preview` (port 4173).
+
+### For you
+
+1. **Rotate the Mapillary token.** It is in the history of `origin/main`, and the repository is public.
+2. The branch is on GitHub up to `249a99a`. This run did not push it, and the commits above are local only.
+3. `.claude/OVERNIGHT_PROMPT.md` contains a local path with the Windows user name, also in the pushed version. The test files no longer do.
+4. The repository has no licence file. The HYG, OpenNGC and Wikipedia data are CC BY-SA 4.0; the textures are CC BY 4.0.
+
+### Known and left alone
+
+- `exotics.js` was typed in from memory with sources named; the values have not been checked against them.
+- Exoplanets without a known radius, eccentricity or temperature are drawn with defaults. The defaults are not listed as data.
+- The Moon's small craters are invented detail on real large features.
+- A separate version of M5 to M8 by this pipeline was not merged, because the branch already had its own. It is kept in `.claude/agy/all-m5-m9-work.patch` (not in git). Worth taking from it: a Moon map from NASA LRO data and moon transits on Jupiter.

@@ -62,3 +62,8 @@ Ordered by dependency and visual/accuracy impact. `pm` checks items off as `rele
   - Visual polish iterations guided by actual Playwright screenshots (fix contrast, label overlaps, star density balance, Milky Way brightness, horizon blending, inspector density).
   - Performance profiling (draw calls, JS heap, texture memory, shader compile time, FPS on large star tiers).
   - Add subtle star/constellation label decluttering (screen-space collision avoidance so labels NEVER pile on top of each other!).
+
+- [ ] **Next candidates**
+  - Check every value in `src/js/data/exotics.js` against the source it names.
+  - Give the 92 distances in `scripts/data/deep_sky_distances.json` a source.
+  - Moon map from NASA LRO data; moon transits and shadows on Jupiter (both exist in the unmerged version, see PROGRESS.md).
