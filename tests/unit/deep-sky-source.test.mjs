@@ -43,6 +43,8 @@ test('rows, framing and notices', async () => {
   assert.equal(row('M31', 'Magnitude').note, 'V');
   assert.equal(row('M31', 'Visibility').note, 'estimate');
   assert.equal(row('M44', 'Distance').note, 'from parallax');
+  // No galaxy has a parallax to measure.
+  assert.equal(row('M31', 'Distance').note, 'approximate');
   assert.equal(row('NGC2070', 'Magnitude').note, 'not listed');
   assert.equal(row('NGC2070', 'Visibility'), undefined);
   assert.equal(s.framingFov('M31'), (2.6 * 177.83) / 60);

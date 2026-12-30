@@ -10,6 +10,7 @@ import {
   getPlanetMoons,
   hasRealMoons,
   lookupStarSystem,
+  moonFacts,
 } from '../../src/js/data/systems.js';
 import { buildInspectParams } from '../../src/js/astro/inspect-params.js';
 
@@ -37,8 +38,23 @@ test('exoplanets.json contains full real NASA Exoplanet Archive snapshot', () =>
   assert.ok(moons.counts.jupiter >= 100, `expected >=100 Jupiter moons, got ${moons.counts.jupiter}`);
   assert.ok(moons.counts.saturn >= 250, `expected >=250 Saturn moons, got ${moons.counts.saturn}`);
   assert.ok(moons.counts.uranus >= 25, `expected >=25 Uranus moons, got ${moons.counts.uranus}`);
-  assert.ok(moons.counts.neptune >= 13, `expected >=13 Neptune moons, got ${moons.counts.neptune}`);
+  assert.ok(moons.counts.neptune >= 16, `expected >=16 Neptune moons, got ${moons.counts.neptune}`);
   assert.equal(moons.counts.pluto, 5);
+
+  // Kepler's third law finds a value read from the wrong column. GM in km^3/s^2 (JPL).
+  const GM = { earth: 398600, mars: 42828, jupiter: 126686534, saturn: 37931187, uranus: 5793939, neptune: 6836529, pluto: 975 };
+  for (const [planet, rows] of Object.entries(moons.planets)) {
+    for (const m of rows) {
+      const days = (2 * Math.PI * Math.sqrt(m.a ** 3 / GM[planet])) / 86400;
+      assert.ok(Math.abs(Math.abs(m.p) / days - 1) < 0.06, `${planet} ${m.n}: ${m.p} d, expected about ${days.toFixed(2)}`);
+    }
+  }
+});
+
+test('a moon card leaves out what is not known', () => {
+  const labels = (m) => moonFacts(m).map((f) => f.label);
+  assert.deepEqual(labels({ radiusKm: null, periodDays: null, smaKm: 117059 }), ['Semi-major axis']);
+  assert.deepEqual(labels({ radiusKm: 33, periodDays: 0.295 }), ['Diameter', 'Orbital period']);
 });
 
 test('famous binaries and planetary moons are populated with real data', () => {

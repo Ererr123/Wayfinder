@@ -2,7 +2,7 @@
 // All text enters the DOM via el() text nodes and setText() (no HTML path).
 import { el, setText } from './dom.js';
 
-const BADGE_TEXT = 'Illustrative 3D model · driven by catalog parameters';
+const BADGE_TEXT = 'Illustrative 3D model · only the listed values are data';
 const HINT_TEXT = 'Drag orbit · Shift-drag/WASD pan · Scroll zoom in · Esc back';
 
 function normalizeText(value) {

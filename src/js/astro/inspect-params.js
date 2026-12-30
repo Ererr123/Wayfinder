@@ -622,7 +622,9 @@ function buildSmallBodyParams(selection, smallBodies) {
     facts,
     scaleNote: isComet
       ? 'Procedural nucleus and tail scaled for visibility'
-      : 'Procedural asteroid shape; not resolved from Earth',
+      : String(bodyId).toLowerCase() === 'ceres'
+        ? "The surface is an artist's invention, not a map of Ceres"
+        : 'Procedural asteroid shape; not resolved from Earth',
     model: {
       type: 'smallbody',
       bodyId,

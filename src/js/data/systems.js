@@ -1,6 +1,7 @@
 // Real astronomical system hierarchies: Solar System planets, extended planetary moons,
 // famous binary/multiple star systems, and lazy loader for NASA Exoplanet Archive confirmed systems.
-// ZERO simulated/fake planets or companions — every body is backed by a real catalog source.
+// Every body is real. Where a value is not known it stays null and is not shown; positions on the
+// orbits, the tilts of minor moons' orbits and everything marked `noOrbit` are only drawn so.
 
 function normKey(s) {
   return String(s ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
@@ -76,14 +77,15 @@ export const PLANET_MOONS = Object.freeze({
 export const MOON_CATALOG_NOTES = Object.freeze({
   earth: 'Earth\'s sole natural satellite.',
   mars: 'Both known Martian moons.',
-  jupiter: 'All confirmed Jovian moons with published orbits (major + inclined outer groups).',
-  saturn: 'All confirmed Saturnian moons with published orbits (major + inclined outer groups).',
-  uranus: 'All confirmed Uranian moons with published orbits (major + outer irregulars).',
-  neptune: 'All confirmed Neptunian moons with published orbits (incl. retrograde Triton).',
+  jupiter: 'All confirmed Jovian moons. Distances and periods are published; tilts and positions are illustrative.',
+  saturn: 'All confirmed Saturnian moons. Distances and periods are published; tilts and positions are illustrative.',
+  uranus: 'All confirmed Uranian moons. Distances and periods are published; tilts and positions are illustrative.',
+  neptune: 'All confirmed Neptunian moons. Distances and periods are published; tilts and positions are illustrative.',
   pluto: 'All 5 known moons of Pluto.',
 });
 
 // ── Famous real binary / multiple star systems ───────────────────────────────
+// noOrbit: no orbit has been measured. Its smaAu, ecc and periodDays only place it in the drawing.
 export const FAMOUS_BINARIES = Object.freeze([
   {
     id: 'sirius',
@@ -172,6 +174,7 @@ export const FAMOUS_BINARIES = Object.freeze([
     companions: [
       {
         name: 'Albireo B',
+        noOrbit: true,
         type: 'star',
         spect: 'B8Ve',
         tempK: 13200,
@@ -206,6 +209,7 @@ export const FAMOUS_BINARIES = Object.freeze([
       },
       {
         name: 'Castor C (YY Gem)',
+        noOrbit: true,
         type: 'star',
         spect: 'M1Ve',
         tempK: 3820,
@@ -227,6 +231,7 @@ export const FAMOUS_BINARIES = Object.freeze([
     companions: [
       {
         name: 'Mizar B',
+        noOrbit: true,
         type: 'star',
         spect: 'A7m',
         tempK: 7900,
@@ -239,6 +244,7 @@ export const FAMOUS_BINARIES = Object.freeze([
       },
       {
         name: 'Alcor (80 UMa)',
+        noOrbit: true,
         type: 'star',
         spect: 'A5Vn',
         tempK: 8030,
@@ -272,6 +278,7 @@ export const FAMOUS_BINARIES = Object.freeze([
       },
       {
         name: 'Polaris B',
+        noOrbit: true,
         type: 'star',
         spect: 'F3V',
         tempK: 6900,
@@ -293,6 +300,7 @@ export const FAMOUS_BINARIES = Object.freeze([
     companions: [
       {
         name: '40 Eridani B',
+        noOrbit: true,
         type: 'whitedwarf',
         exoticId: '40erib',
         spect: 'DA4',
@@ -306,6 +314,7 @@ export const FAMOUS_BINARIES = Object.freeze([
       },
       {
         name: '40 Eridani C',
+        noOrbit: true,
         type: 'star',
         spect: 'M4.5Ve',
         tempK: 3100,
@@ -327,6 +336,7 @@ export const FAMOUS_BINARIES = Object.freeze([
     companions: [
       {
         name: 'Rigel B',
+        noOrbit: true,
         type: 'star',
         spect: 'B9V',
         tempK: 11000,
@@ -340,6 +350,7 @@ export const FAMOUS_BINARIES = Object.freeze([
       },
       {
         name: 'Rigel C',
+        noOrbit: true,
         type: 'star',
         spect: 'B9V',
         tempK: 10800,
@@ -529,11 +540,11 @@ export function loadMoonsCatalog(baseUrl = '/') {
             orbitRadiiHost = 1.9 + logRatio * (majorSpan - 1.9);
             inclRad = isRetro ? 0.25 : 0.04;
           } else {
-            // Irregular outer moonlets sit cleanly outside the major moon plane in real log-ordered 3D shells!
+            // Irregular outer moonlets sit cleanly outside the major moon plane in the order of their real distances.
             const t = Math.log10(Math.max(1, row.a / Math.max(1, minMinorA)))
               / Math.max(0.2, Math.log10(Math.max(10, maxMinorA / Math.max(1, minMinorA))));
             orbitRadiiHost = majorSpan + 1.0 + t * (parentId === 'saturn' ? 6.8 : 5.4);
-            // Realistic inclination spread: irregular prograde (~0.18-0.65 rad) & retrograde (~0.25-0.85 rad)
+            // The source has no tilts, so these are made up from the name, only to spread the drawing.
             inclRad = (h2 * 2 - 1) * (isRetro ? 0.78 : 0.48);
           }
 
@@ -541,9 +552,9 @@ export function loadMoonsCatalog(baseUrl = '/') {
             id: row.id,
             name: row.n,
             orbitRadiiHost,
-            radiusKm: cur?.radiusKm ?? row.r ?? 2.0,
+            radiusKm: cur?.radiusKm ?? row.r ?? null,
             smaKm: row.a ?? null,
-            periodDays: cur?.periodDays ?? row.p ?? 30,
+            periodDays: cur?.periodDays ?? row.p ?? null,
             discYear: row.y ?? null,
             numeral: row.num ?? null,
             color: cur?.color ?? (isRetro ? 0x7c8698 : (h > 0.5 ? 0x9b968e : 0x868c96)),
@@ -585,4 +596,21 @@ export function getAllLoadedMoons() {
     for (const m of list) out.push({ parentId, moon: m });
   }
   return out;
+}
+
+// The rows of a moon's card. What the source does not give is left out.
+export function moonFacts(m) {
+  const facts = [];
+  if (Number.isFinite(m.radiusKm)) {
+    const d = m.radiusKm * 2;
+    facts.push({ label: 'Diameter', value: `${d >= 20 ? Math.round(d).toLocaleString('en-US') : d.toFixed(1)} km` });
+  }
+  if (Number.isFinite(m.periodDays)) {
+    const days = Math.abs(m.periodDays);
+    facts.push({ label: 'Orbital period', value: `${days.toFixed(days >= 100 ? 1 : 2)} d${m.periodDays < 0 ? ' (retrograde)' : ''}` });
+  }
+  if (Number.isFinite(m.smaKm)) facts.push({ label: 'Semi-major axis', value: `${Math.round(m.smaKm).toLocaleString('en-US')} km` });
+  if (m.discYear) facts.push({ label: 'Discovered', value: String(m.discYear) });
+  if (m.numeral) facts.push({ label: 'Designation', value: m.numeral });
+  return facts;
 }

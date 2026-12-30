@@ -68,7 +68,9 @@ def split_cells(row_text: str) -> list[str]:
             continue
         if line.startswith("|"):
             line = line[1:]
-        parts = line.split("||")
+        ## A "||" inside a template, as in {{val|48300||}}, is an empty argument and not a new cell.
+        held = TEMPLATE_RE.sub(lambda m: m.group(0).replace("||", "\0"), line)
+        parts = [p.replace("\0", "||") for p in held.split("||")]
         for p in parts:
             lines.append(p.strip())
     return lines
@@ -118,10 +120,14 @@ def make_id(name: str) -> str:
 
 
 def main() -> int:
-    print("Fetching full natural satellites table...", flush=True)
-    req = urllib.request.Request(API_URL, headers={"User-Agent": "Wayfinder-Planetarium/2.0 (offline catalog build)"})
-    payload = json.loads(urllib.request.urlopen(req, timeout=45).read().decode("utf-8"))
-    wt = payload["parse"]["wikitext"]["*"]
+    ## With a path: the saved wikitext of the page, so that a snapshot can be rebuilt offline.
+    if len(sys.argv) > 1:
+        wt = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+    else:
+        print("Fetching full natural satellites table...", flush=True)
+        req = urllib.request.Request(API_URL, headers={"User-Agent": "Mozilla/5.0 (offline catalog build)"})
+        payload = json.loads(urllib.request.urlopen(req, timeout=45).read().decode("utf-8"))
+        wt = payload["parse"]["wikitext"]["*"]
 
     idx = wt.find("== List ==")
     if idx < 0:
@@ -168,7 +174,7 @@ def main() -> int:
         entry = {
             "id": mid,
             "n": name,
-            "r": round(radius_km, 2) if radius_km is not None else 1.5,
+            "r": round(radius_km, 2) if radius_km is not None else None,
             "a": round(sma_km, 1),
             "p": round(period_d, 4) if period_d is not None else None,
             "y": disc_year or ann_year,

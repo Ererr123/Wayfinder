@@ -17,6 +17,9 @@ const SHOWN = [
   'Comet and asteroid orbits, moon magnitudes',
   'Brightness of three great comets',
   'Moon feature positions',
+  'Planet surfaces in the 3D view',
+  'Moons of the planets',
+  'Exoplanets',
   '3D rendering',
   'Place search',
 ];

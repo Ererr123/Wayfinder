@@ -708,7 +708,7 @@ export function createSmallBodyModel(params = {}) {
   let nucleusMat;
   let nucleusUniforms;
   if (isCeres) {
-    // 2K Dawn-derived CC BY 4.0 equirectangular map for dwarf planet 1 Ceres!
+    // The map is an invented surface (2k_ceres_fictional.jpg); the card says so.
     nucleusGeom = new THREE.SphereGeometry(0.88, 64, 48);
     const ceresTex = getTexture('ceres.jpg', { srgb: true, repeat: true });
     nucleusUniforms = {

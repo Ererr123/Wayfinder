@@ -9,4 +9,7 @@ test('every credit has a name, licence, link and use', () => {
     if (c.licence === 'CC BY-SA 4.0') assert.ok(c.licenceUrl, c.name);
   }
   assert.ok(CREDITS.some((c) => c.name === 'International Meteor Organization (IMO) – www.imo.net'));
+  for (const use of ['Planet surfaces in the 3D view', 'Moons of the planets', 'Exoplanets']) {
+    assert.ok(CREDITS.some((c) => c.use === use), use);
+  }
 });

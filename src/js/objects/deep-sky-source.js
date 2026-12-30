@@ -1,6 +1,8 @@
 // Deep-sky objects as an object source. `load()` returns the parsed objects.json, or a promise of
 // it; until then only search answers, by waiting. Ids are those of the file.
 // Row units: 'size' is [major, minor] in arcmin, 'parsecs'.
+import * as Astronomy from 'astronomy-engine';
+import { eclipseFactorAt } from '../astro/eclipse.js';
 import { extinctionMag } from '../astro/extinction.js';
 import { moonLoss, moonSkyBrightness } from '../astro/moonlight.js';
 import { nakedEyeLimit, nightLuminance } from '../astro/night-sky.js';
@@ -10,6 +12,7 @@ import { parseDso } from '../data/dso-designation.js';
 import { fuzzyScore } from '../data/fuzzy.js';
 
 const DEG = Math.PI / 180;
+const J2000_MS = 946728000000;
 const PICK_PRIORITY = 6;
 const FAINTEST_PICK = 4;
 
@@ -25,14 +28,18 @@ const unit = (o) => {
   return [Math.cos(d) * Math.cos(a), Math.cos(d) * Math.sin(a), Math.sin(d)];
 };
 
-// env = { utcMs, latDeg, lonDeg, sky, bortle, moon }, with moon = { altDeg, phaseAngleDeg } or
-// absent. Altitude, extinction and moonlight are worked out here.
+// env = { utcMs, latDeg, lonDeg, sky, bortle, moon }, with moon = { altDeg, phaseAngleDeg,
+// eclipseFactor } or absent. Altitude, extinction and moonlight are worked out here.
+// The renderer's env brings the factor along; the inspector's does not.
+const moonLight = (env) => env.moon.eclipseFactor
+  ?? eclipseFactorAt(Astronomy.MakeTime((env.utcMs - J2000_MS) / 86400000));
+
 function viewing(entry, env, bortle) {
   const m = env.sky.eqjToWorld;
   const v = entry.pos;
   const altDeg = Math.asin(Math.max(-1, Math.min(1, m[3] * v[0] + m[4] * v[1] + m[5] * v[2]))) / DEG;
   const night = nightLuminance(90, bortle);
-  const moonNl = env.moon ? moonSkyBrightness(env.moon.altDeg, env.moon.phaseAngleDeg) : 0;
+  const moonNl = env.moon ? moonSkyBrightness(env.moon.altDeg, env.moon.phaseAngleDeg, moonLight(env)) : 0;
   return {
     altDeg,
     extinction: extinctionMag(Math.max(0, altDeg)),
@@ -175,7 +182,7 @@ export function createDeepSkySource(load) {
         row('Type', 'text', TYPE_NAMES[o.type]),
         row('Magnitude', 'magnitude', o.mag, o.band === 'B' ? 'B, blue light' : (o.band ?? 'not listed')),
         row('Size', 'size', o.maj === null ? null : [o.maj, o.min], sizeNote),
-        row('Distance', 'parsecs', o.distPc, o.distPc === null ? null : 'from parallax'),
+        row('Distance', 'parsecs', o.distPc, { parallax: 'from parallax', approximate: 'approximate' }[o.distFrom] ?? null),
       ];
       const seen = env?.sky ? visibility(o, viewing(entry, env, env.bortle ?? 4)) : null;
       if (seen) rows.push(row('Visibility', 'text', seen.verdict, 'estimate'));

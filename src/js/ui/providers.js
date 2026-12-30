@@ -1,6 +1,6 @@
 // The palette's sources. M5 to M7 add to this list; the palette itself does not change.
 import { normalize } from '../data/designation.js';
-import { getAllLoadedMoons, getExoplanetHosts } from '../data/systems.js';
+import { getAllLoadedMoons, getExoplanetHosts, moonFacts } from '../data/systems.js';
 import { matchScore } from './match.js';
 
 // choose(selection) selects an object and turns the view to it.
@@ -98,12 +98,11 @@ function createMoonSearchProvider({ openMoon }) {
         else if (c.startsWith(q)) score = 0.88;
         else if (c.includes(q) && q.length >= 4) score = 0.72;
         if (score !== null) {
-          const diamKm = (moon.radiusKm ?? 0) * 2;
-          const diam = diamKm >= 20 ? `${Math.round(diamKm).toLocaleString('en-US')} km` : `${diamKm.toFixed(1)} km`;
+          const diam = moonFacts(moon).find((f) => f.label === 'Diameter')?.value;
           hits.push({
             key: `moon:${parentId}:${moon.id}`,
             label: moon.name,
-            detail: `${moon.isMajor === false ? 'Irregular moon' : 'Moon'} of ${cap(parentId)} · ${diam}`,
+            detail: `${moon.isMajor === false ? 'Minor moon' : 'Moon'} of ${cap(parentId)}${diam ? ` · ${diam}` : ''}`,
             value: '3D',
             score,
             run: () => openMoon(parentId, moon),

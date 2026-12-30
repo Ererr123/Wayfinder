@@ -6,6 +6,7 @@
 //   - Confirmed NASA exoplanets use rich procedural PBR biome shaders driven by real catalog eqTempK/radEarth!
 //   - Planetary moons use rich cratered/volcanic/icy/hazy procedural shaders (Titan, Enceladus, Europa, Io...)!
 import * as THREE from 'three';
+import { moonFacts } from '../../data/systems.js';
 import { BODY_TEXTURE_FILES, getTexture } from '../texture-cache.js';
 import { createBodyModel } from './body-model.js';
 import { createStarModel } from './star-model.js';
@@ -540,7 +541,8 @@ function buildStarSystem(params, track) {
       if (b.spect) facts.push({ label: 'Spectral type', value: b.spect });
       if (Number.isFinite(b.tempK)) facts.push({ label: 'Temperature', value: `${Math.round(b.tempK).toLocaleString('en-US')} K` });
       if (Number.isFinite(b.massSolar)) facts.push({ label: 'Mass', value: `${b.massSolar.toFixed(2)} M☉` });
-      if (Number.isFinite(b.smaAu)) facts.push({ label: 'Separation', value: `${b.smaAu >= 100 ? Math.round(b.smaAu).toLocaleString('en-US') : b.smaAu.toFixed(1)} AU` });
+      if (b.noOrbit) facts.push({ label: 'Orbit', value: 'Not measured; its place here is illustrative' });
+      else if (Number.isFinite(b.smaAu)) facts.push({ label: 'Separation', value: `${b.smaAu >= 100 ? Math.round(b.smaAu).toLocaleString('en-US') : b.smaAu.toFixed(1)} AU` });
       if (b.wideNote) facts.push({ label: 'Note', value: b.wideNote });
     } else {
       if (Number.isFinite(b.smaAu)) facts.push({ label: 'Semi-major axis', value: `${b.smaAu >= 1 ? b.smaAu.toFixed(3) : b.smaAu.toFixed(4)} AU` });
@@ -722,13 +724,7 @@ function buildPlanetMoons(params, track) {
     const sign = pDays < 0 ? -1 : 1;
     const omega = sign * clamp(0.55 / Math.pow(Math.max(0.25, Math.abs(pDays)), 0.42), 0.025, 0.9);
 
-    const facts = [
-      { label: 'Diameter', value: `${((m.radiusKm ?? 0) * 2) >= 20 ? Math.round((m.radiusKm ?? 0) * 2).toLocaleString('en-US') : ((m.radiusKm ?? 0) * 2).toFixed(1)} km` },
-      { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(Math.abs(pDays) >= 100 ? 1 : 2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
-    ];
-    if (Number.isFinite(m.smaKm)) facts.push({ label: 'Semi-major axis', value: `${Math.round(m.smaKm).toLocaleString('en-US')} km` });
-    if (m.discYear) facts.push({ label: 'Discovered', value: String(m.discYear) });
-    if (m.numeral) facts.push({ label: 'Designation', value: m.numeral });
+    const facts = moonFacts(m);
 
     const hasNativeBody = ['moon', 'io', 'europa', 'ganymede', 'callisto'].includes(String(m.id).toLowerCase());
     const drillTarget = hasNativeBody
@@ -786,7 +782,7 @@ function buildPlanetMoons(params, track) {
       info: {
         kind: 'moon',
         name: m.name,
-        subtitle: `${isMajor ? 'Major' : 'Irregular'} satellite of ${params.hostName ?? params.bodyId}`,
+        subtitle: `${isMajor ? 'Major' : 'Minor'} satellite of ${params.hostName ?? params.bodyId}`,
         facts,
         drillTarget,
         canOpenDetail: true,

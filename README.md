@@ -2,7 +2,10 @@
 
 A planetarium that runs in the browser, built with Three.js and WebGL2. It shows
 the sky for a chosen place and time. Stars to magnitude 6.5 load at startup;
-stars to magnitude 8.5 load when you zoom in.
+stars to magnitude 8.5 load when you zoom in. It also shows the Sun, Moon and
+planets, 151 deep-sky objects, 11 comets and asteroids, nine meteor showers and
+all 88 constellations. Planets, their 451 listed moons, and stars with known
+exoplanets can be opened in a 3D view.
 
 ## Using it
 
@@ -16,6 +19,7 @@ edges; everything else opens on demand.
 | `+` or `=`, `-` | Zoom |
 | `Space`, `N` | Play or pause, return to now |
 | `L` | Layers |
+| `T` | What is up tonight |
 | `R` | Night vision (red interface and sky) |
 | `H` | Hide the interface |
 | `?` | Shortcut list and credits |
@@ -94,6 +98,12 @@ exposure that rises as you zoom in. The treeline is invented. Before about 1600
 and after about 2100, uncertainty in ΔT means Moon positions and eclipse tracks
 may drift by arcminutes or more.
 
+The 3D view is an illustration: only the values listed beside a model are data.
+Orbits there are not to scale, the tilts of minor moons' orbits and the places of
+bodies on their orbits are made up, and so is the surface of Ceres. Companion
+stars without a measured orbit say so. Distances marked "approximate" were
+entered by hand and have no recorded source.
+
 ## Network use
 
 The app bundles its libraries and star data. It contacts OpenStreetMap Nominatim
@@ -112,3 +122,6 @@ To rebuild them from `data/hyg_v42.csv`:
 ```
 python scripts/data/build_stars.py
 ```
+
+The other sources, with their licences, are listed in the app under `?`, and next
+to the files in `public/data/` and `public/textures/`.

@@ -209,7 +209,7 @@ export const EXOTIC_OBJECTS = Object.freeze([
   entry({
     id: 'geminga',
     name: 'Geminga',
-    aliases: ['PSR J0633+1746', 'SN 342'],
+    aliases: ['PSR J0633+1746'],
     type: 'pulsar',
     raHours: 6.56586,
     decDeg: 17.77028,

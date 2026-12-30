@@ -1,6 +1,7 @@
 ## Packs the deep-sky objects into public/data/deep-sky/objects.json. Offline and deterministic.
 ## Inputs: data/sources/openngc (rows.csv, selection.json, overrides.json) and data/hyg_v42.csv.
-## A value that is missing stays null; nothing is filled in from memory.
+## A value that is missing stays null. The one exception is deep_sky_distances.json: approximate
+## distances without a recorded source, marked 'approximate' in the output.
 import csv
 import hashlib
 import json
@@ -13,6 +14,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE_DIR = ROOT / 'data' / 'sources' / 'openngc'
 STARS = ROOT / 'data' / 'hyg_v42.csv'
 OUT_DIR = ROOT / 'public' / 'data' / 'deep-sky'
+APPROXIMATE_PC = json.loads(
+    (Path(__file__).parent / 'deep_sky_distances.json').read_text(encoding='utf-8'))['parsecs']
 
 REST_LIMITS = (6.5, 8.5)
 PARALLAX_TYPES = {'OCl', '*Ass', 'PN'}
@@ -190,6 +193,10 @@ def pack(oid, row, selection, labels, stars):
     distance = None
     if kind != 'stars' and row['Type'] in PARALLAX_TYPES and parallax is not None and parallax >= MIN_PARALLAX_MAS:
         distance = round(1000 / parallax, 1)
+    ## Without a parallax, an approximate value; the app must not say where it comes from.
+    measured = distance is not None
+    if not measured:
+        distance = APPROXIMATE_PC.get(oid)
     name, aliases = names_of(oid, row, selection, labels['names'].get(oid))
     con = 'Ser' if row['Const'] in ('Se1', 'Se2') else row['Const']
     glow = 'none' if oid in selection['glowNone'] or kind in ('dark', 'stars', 'starcloud') else 'disc'
@@ -199,7 +206,8 @@ def pack(oid, row, selection, labels, stars):
     return {
         'id': oid, 'name': name, 'aliases': aliases, 'type': kind, 'con': con,
         'ra': round(ra, 6), 'dec': round(dec, 5), 'maj': maj, 'min': minor, 'pa': pa,
-        'mag': mag, 'band': band, 'vEst': estimate, 'rest': rest, 'distPc': distance, 'glow': glow,
+        'mag': mag, 'band': band, 'vEst': estimate, 'rest': rest, 'distPc': distance,
+        'distFrom': None if distance is None else 'parallax' if measured else 'approximate', 'glow': glow,
     }
 
 

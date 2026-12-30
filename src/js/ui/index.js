@@ -17,6 +17,7 @@ import { initPalette } from './palette.js';
 import { initPins } from './pins.js';
 import { createPrefs } from './prefs.js';
 import { createProviders } from './providers.js';
+import { moonFacts } from '../data/systems.js';
 import { createShortcuts } from './shortcuts.js';
 import { initShare } from './share.js';
 import { initTimeBar } from './time-bar.js';
@@ -553,20 +554,12 @@ export function initUi(ctx) {
     store.set({ selection: { kind: 'body', id: parentId } });
     inspectHistory.length = 0;
     inspectHistory.push({ selection: { kind: 'body', id: parentId }, title: parentName });
-    const pDays = moon.periodDays ?? 0;
-    const diamKm = (moon.radiusKm ?? 0) * 2;
-    const facts = [
-      { label: 'Diameter', value: `${diamKm >= 20 ? Math.round(diamKm).toLocaleString('en-US') : diamKm.toFixed(1)} km` },
-      { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(Math.abs(pDays) >= 100 ? 1 : 2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
-    ];
-    if (Number.isFinite(moon.smaKm)) facts.push({ label: 'Semi-major axis', value: `${Math.round(moon.smaKm).toLocaleString('en-US')} km` });
-    if (moon.discYear) facts.push({ label: 'Discovered', value: String(moon.discYear) });
-    if (moon.numeral) facts.push({ label: 'Designation', value: moon.numeral });
+    const facts = moonFacts(moon);
     enterInspect3d({
       kind: 'detail-world',
       id: moon.id,
       title: moon.name,
-      subtitle: `${moon.isMajor === false ? 'Irregular' : 'Major'} satellite of ${parentName}`,
+      subtitle: `${moon.isMajor === false ? 'Minor' : 'Major'} satellite of ${parentName}`,
       facts,
       worldKind: 'moon',
       color: moon.color,
