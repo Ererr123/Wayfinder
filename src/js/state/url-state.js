@@ -60,7 +60,7 @@ export function parseUrlState(searchString) {
     rate: num(p, 'rate'),
     az: az === undefined ? undefined : ((az % 360) + 360) % 360,
     alt: num(p, 'alt', -90, 90),
-    fov: num(p, 'fov', 0.1, 179),
+    fov: num(p, 'fov', 0.002, 179),
     select: parseSelect(p.get('select')),
     test: p.get('test') === '1' ? true : undefined,
     settings: parseSettings(p),

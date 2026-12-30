@@ -110,6 +110,8 @@ export function createStarSource(catalog) {
       return tier ? tier.mag[id - tier.offset] : null;
     },
 
+    framingFov: () => 0.15,
+
     // The catalog's own assignment, which matches the Bayer and Flamsteed labels.
     constellation: (id) => catalog.getStar(id)?.con ?? null,
 

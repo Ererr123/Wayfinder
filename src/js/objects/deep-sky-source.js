@@ -183,7 +183,7 @@ export function createDeepSkySource(load) {
     framingFov(id) {
       const o = entries.get(id)?.o;
       if (!o || o.maj === null) return 2;
-      return Math.max(0.5, Math.min(40, (6 * o.maj) / 60));
+      return Math.max(0.015, Math.min(18, (2.6 * o.maj) / 60));
     },
 
     notice: (id) => (id === 'M101' ? 'M102 is taken to be M101.' : null),

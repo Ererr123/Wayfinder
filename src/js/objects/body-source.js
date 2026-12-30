@@ -9,7 +9,18 @@ import { KM_PER_AU } from '../data/bodies.js';
 
 const DEG = 180 / Math.PI;
 const PICK_PRIORITY = -6;
-const FRAMING = { sun: 1, moon: 1, jupiter: 0.15, saturn: 0.15, io: 0.15, europa: 0.15, ganymede: 0.15, callisto: 0.15 };
+const FRAMING = { sun: 1, moon: 1 };
+
+function framingFovOf(ephemeris, id) {
+  if (FRAMING[id] !== undefined) return FRAMING[id];
+  const b = ephemeris.byId(id);
+  if (!b || !(b.angRadius > 0)) return 0.1;
+  // Frame Saturn's full ring span (~2.3 R each side); frame all other discs at ~4.8 R (~42% height).
+  const mult = id === 'saturn' ? 9.5 : 4.8;
+  const maxFov = id === 'saturn' ? 0.18 : 0.12;
+  const minFov = id === 'saturn' ? 0.008 : 0.002;
+  return Math.max(minFov, Math.min(maxFov, mult * b.angRadius * DEG));
+}
 
 function detailOf(body) {
   if (body.parent) return 'Moon of Jupiter';
@@ -119,7 +130,7 @@ export function createBodySource(ephemeris) {
       return bodyEvents(lead.name, env);
     },
 
-    framingFov: (id) => FRAMING[id] ?? 0.1,
+    framingFov: (id) => framingFovOf(ephemeris, id),
 
     notice(id) {
       return ephemeris.byId(id)?.hidden ? 'Hidden behind Jupiter.' : null;

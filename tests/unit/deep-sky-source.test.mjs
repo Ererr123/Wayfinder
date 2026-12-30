@@ -45,8 +45,8 @@ test('rows, framing and notices', async () => {
   assert.equal(row('M44', 'Distance').note, 'from parallax');
   assert.equal(row('NGC2070', 'Magnitude').note, 'not listed');
   assert.equal(row('NGC2070', 'Visibility'), undefined);
-  assert.equal(s.framingFov('M31'), (6 * 177.83) / 60);
-  assert.equal(s.framingFov('M57'), 0.5);
+  assert.equal(s.framingFov('M31'), (2.6 * 177.83) / 60);
+  assert.ok(s.framingFov('M57') > 0.015 && s.framingFov('M57') < 0.2);
   assert.equal(s.framingFov('M40'), 2);
   assert.equal(s.notice('M101'), 'M102 is taken to be M101.');
   assert.equal(s.constellation('M31'), 'And');

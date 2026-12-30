@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, sanitizeSettings } from './settings.js';
 const LINK_VERSION = '1';
 const MAX_RATE = 10000;
 const MAX_VALUE_LEN = 256;
-const FOV_LIMITS = [0.1, 100]; // the camera clamps further to what this version supports
+const FOV_LIMITS = [0.002, 100]; // the camera clamps further to what this version supports
 const ISO = /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d)(?::(\d\d)(\.\d+)?)?)?(Z|[+-]\d\d:?\d\d)?$/i;
 const DECIMAL = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?\s*$/i; // Number() alone also takes 0x10
 const SELECT = /^([a-z][a-z0-9_-]{0,31}):([^\s:]{1,128})$/i;

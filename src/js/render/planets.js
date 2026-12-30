@@ -145,47 +145,304 @@ const discFragmentShader = /* glsl */ `
     return rz;
   }
 
+  // Sin-free deterministic 3D lattice hash -> [0, 1).
+  float hash31(vec3 p3) {
+    p3 = fract(p3 * 0.1031);
+    p3 += dot(p3, p3.zyx + 31.32);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  // Smooth trilinear 3D value noise on body-fixed coordinates -> [0, 1].
+  float noise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+    float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+    float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+    float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+    float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+    float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+    float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+    float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+    return mix(
+      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+      u.z
+    );
+  }
+
+  // Normalized 4-octave seamless 3D fBM -> [0, 1], centered near 0.5.
+  float fbm3(vec3 p) {
+    float v = 0.52 * noise3(p);
+    p = p * 2.07 + vec3(11.3, 5.7, 19.1);
+    v += 0.28 * noise3(p);
+    p = p * 2.03 + vec3(3.1, 23.9, 7.3);
+    v += 0.14 * noise3(p);
+    p = p * 2.11 + vec3(17.7, 2.9, 13.5);
+    v += 0.06 * noise3(p);
+    return v;
+  }
+
+  // Cell-bounded seamless 3D crater pattern (positive rim, negative floor).
+  float craterField(vec3 u, float freq, float density, vec3 seed) {
+    vec3 p = u * freq + seed;
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    if (hash31(i + vec3(13.0, 29.0, 47.0)) < density) return 0.0;
+    vec3 c = vec3(0.5) + 0.12 * (vec3(
+      hash31(i + vec3(3.0, 7.0, 11.0)),
+      hash31(i + vec3(19.0, 5.0, 23.0)),
+      hash31(i + vec3(31.0, 17.0, 2.0))
+    ) - 0.5);
+    float r = 0.10 + 0.18 * hash31(i + vec3(41.0, 37.0, 53.0));
+    float d = length(f - c) / r;
+    if (d > 1.35) return 0.0;
+    float rim = exp(-((d - 0.94) * (d - 0.94)) / 0.08);
+    float bowl = 1.0 - smoothstep(0.0, 0.88, d);
+    return 0.65 * rim - 0.50 * bowl;
+  }
+
+  // Cell-bounded seamless 3D spot field (bright impact dots on icy worlds or dark calderas on Io).
+  float spotField(vec3 u, float freq, float density, float minR, float maxR, vec3 seed) {
+    vec3 p = u * freq + seed;
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    if (hash31(i + vec3(7.0, 19.0, 43.0)) < density) return 0.0;
+    vec3 c = vec3(0.5) + 0.18 * (vec3(
+      hash31(i + vec3(5.0, 13.0, 29.0)),
+      hash31(i + vec3(23.0, 3.0, 17.0)),
+      hash31(i + vec3(37.0, 11.0, 31.0))
+    ) - 0.5);
+    float r = mix(minR, maxR, hash31(i + vec3(47.0, 41.0, 59.0)));
+    float d = length(f - c) / r;
+    return 1.0 - smoothstep(0.25, 1.0, d);
+  }
+
+  // Returns tangent-plane offset (east, north) relative to a unit direction (latDeg, lonDeg).
+  // Returns z = dot(u, c) for front-hemisphere masking without pole or wrap singularities.
+  vec3 featureCoords(vec3 u, float latDeg, float lonDeg) {
+    float la = radians(latDeg);
+    float lo = radians(lonDeg);
+    float cla = cos(la);
+    float clo = cos(lo);
+    float slo = sin(lo);
+    vec3 c = vec3(cla * clo, cla * slo, sin(la));
+    vec3 e = vec3(-slo, clo, 0.0);
+    vec3 n = cross(c, e);
+    return vec3(dot(u, e), dot(u, n), dot(u, c));
+  }
+
   // Softened latitude band mask between loDeg and hiDeg (inclusive).
   float band(float latDeg, float loDeg, float hiDeg) {
     return smoothstep(loDeg - 1.5, loDeg + 1.5, latDeg)
       * (1.0 - smoothstep(hiDeg - 1.5, hiDeg + 1.5, latDeg));
   }
 
-  vec3 planetAlbedo(float kind, float latDeg) {
-    if (kind < 0.5) return vec3(1.08, 0.99, 0.87); // Mercury
-    if (kind < 1.5) return vec3(1.05, 1.00, 0.88); // Venus
-    if (kind < 2.5) { // Mars with small polar caps above 80 deg
-      float cap = smoothstep(78.0, 82.0, abs(latDeg));
-      return mix(vec3(1.75, 0.83, 0.45), vec3(1.0, 1.0, 1.0), cap);
+  vec3 planetAlbedo(float kind, float latDeg, vec3 u, float aaG) {
+    // Smoothly attenuate high-frequency surface detail when the disc is small to prevent shimmer.
+    float detailLod = 1.0 - smoothstep(0.015, 0.09, aaG);
+    float fineLod = 1.0 - smoothstep(0.006, 0.035, aaG);
+
+    if (kind < 0.5) { // 0: Mercury — cratered silicate grey-warm regolith & ejecta patches
+      float macro = fbm3(u * 2.8 + vec3(1.7, 4.3, 8.9));
+      float grain = noise3(u * 13.5 + vec3(6.2, 2.1, 11.4)) - 0.5;
+      float craters = craterField(u, 4.5, 0.28, vec3(2.3, 7.1, 1.9))
+        + 0.72 * craterField(u, 9.0, 0.22, vec3(14.5, 3.8, 9.2)) * detailLod;
+      float ejecta = smoothstep(0.67, 0.87, fbm3(u * 5.2 + vec3(7.1, 13.4, 3.2)));
+      vec3 base = mix(vec3(0.95, 0.87, 0.77), vec3(1.16, 1.07, 0.94), macro);
+      base += vec3(0.14, 0.13, 0.11) * ejecta;
+      base *= 1.0 + 0.18 * craters + 0.08 * grain * fineLod;
+      return base;
     }
-    if (kind < 3.5) { // Jupiter belts
+    if (kind < 1.5) { // 1: Venus — smooth golden-cream swirling sulfuric cloud chevrons
+      float latRad = asin(clamp(u.z, -1.0, 1.0));
+      float warp = fbm3(u * 2.4 + vec3(1.3, 4.7, 2.9)) - 0.5;
+      float ang = 1.65 * latRad * latRad + 0.42 * warp;
+      float cs = cos(ang);
+      float sn = sin(ang);
+      vec3 uw = vec3(u.x * cs - u.y * sn, u.x * sn + u.y * cs, u.z * 2.1);
+      float swirl = fbm3(uw * vec3(1.5, 1.5, 2.6) + vec3(3.7, 1.1, 5.9));
+      float zonal = 0.5 + 0.5 * cos(latRad * 6.5 + 2.2 * warp);
+      float cloud = mix(zonal, swirl, 0.68);
+      float polar = smoothstep(55.0, 82.0, abs(latDeg));
+      vec3 dark = vec3(0.96, 0.89, 0.74);
+      vec3 light = vec3(1.13, 1.08, 0.97);
+      vec3 col = mix(dark, light, smoothstep(0.22, 0.78, cloud));
+      return mix(col, vec3(1.09, 1.06, 0.97), 0.35 * polar);
+    }
+    if (kind < 2.5) { // 2: Mars — iron-oxide highlands, dark basaltic maria, textured polar caps
+      float warp = fbm3(u * 2.3 + vec3(8.1, 2.4, 5.7)) - 0.5;
+      float mariaNoise = fbm3(u * 2.6 + vec3(warp * 1.4, -warp * 0.9, 3.2));
+      float latFade = 1.0 - smoothstep(42.0, 72.0, abs(latDeg));
+      float maria = smoothstep(0.49, 0.67, mariaNoise) * latFade;
+      float dust = fbm3(u * 6.2 + vec3(12.3, 4.8, 1.5)) - 0.5;
+      float fine = (noise3(u * 15.0 + vec3(3.5, 9.1, 7.6)) - 0.5) * fineLod;
+      vec3 highland = vec3(1.78, 0.84, 0.45) + vec3(0.18, 0.14, 0.08) * dust;
+      vec3 basalt = vec3(1.04, 0.50, 0.31) * (1.0 + 0.16 * dust);
+      vec3 surface = mix(highland, basalt, 0.72 * maria) * (1.0 + 0.08 * fine);
+      float capEdge = 77.5 + 4.5 * (fbm3(u * 4.8 + vec3(5.2, 1.7, 9.1)) - 0.5);
+      float cap = smoothstep(capEdge - 1.8, capEdge + 1.8, abs(latDeg));
+      float capTex = 0.95 + 0.09 * fbm3(u * 9.5 + vec3(2.9, 6.4, 11.2)) * detailLod;
+      return mix(surface, vec3(1.02, 1.00, 0.98) * capTex, cap);
+    }
+    if (kind < 3.5) { // 3: Jupiter — creamy zones, ochre/rust belts, festoons, Great Red Spot
+      vec3 grs = featureCoords(u, -22.0, 40.0);
+      float grsEll = length(vec2(grs.x / 0.21, grs.y / 0.105));
+      float grsFront = smoothstep(0.2, 0.5, grs.z);
+      // Deflect belts smoothly around the Great Red Spot.
+      float ySide = smoothstep(-0.05, 0.05, grs.y) * 2.0 - 1.0;
+      float deflect = grsFront * (1.0 - smoothstep(0.7, 1.7, grsEll)) * ySide * 4.2;
+
+      float turb1 = fbm3(u * vec3(3.2, 3.2, 10.5) + vec3(2.1, 7.4, 3.9)) - 0.5;
+      float turb2 = (noise3(u * vec3(8.5, 8.5, 22.0) + vec3(turb1 * 2.5, 5.1, 1.7)) - 0.5) * detailLod;
+      float wLat = latDeg + deflect + 2.4 * turb1 + 0.95 * turb2;
+
       vec3 base = vec3(1.08, 0.99, 0.86);
       float belt = clamp(
-        band(latDeg, 7.0, 17.0)
-        + band(latDeg, -20.0, -7.0)
-        + 0.5 * band(latDeg, 24.0, 31.0)
-        + 0.5 * band(latDeg, -33.0, -27.0),
+        band(wLat, 7.0, 17.0)
+        + band(wLat, -20.0, -7.0)
+        + 0.5 * band(wLat, 24.0, 31.0)
+        + 0.5 * band(wLat, -33.0, -27.0),
         0.0, 1.0
       );
-      vec3 col = base * mix(vec3(1.0), vec3(0.86, 0.76, 0.62), belt);
+      float fineStripe = sin(radians(wLat * 9.0 + turb1 * 18.0)) * 0.032 * detailLod;
+      vec3 beltTint = mix(vec3(0.82, 0.69, 0.54), vec3(0.89, 0.77, 0.63), 0.5 + turb1);
+      vec3 col = base * mix(vec3(1.0 + fineStripe), beltTint, belt);
+
+      // Subtle bluish-slate turbulent festoons along the equatorial edge of the NEB.
+      float festoonBand = band(wLat, 4.0, 9.0);
+      float festoon = smoothstep(0.55, 0.78, fbm3(u * vec3(6.5, 6.5, 16.0) + vec3(turb1 * 2.0, 3.1, 9.4)));
+      col = mix(col, vec3(0.76, 0.79, 0.82), 0.28 * festoonBand * festoon * detailLod);
+
+      // Great Red Spot oval near lat -22, lon 40 with soft pale collar and swirled terracotta core.
+      if (grsFront > 0.0 && grsEll < 1.35) {
+        float collar = smoothstep(0.82, 1.06, grsEll) * (1.0 - smoothstep(1.06, 1.32, grsEll));
+        col = mix(col, vec3(1.12, 1.04, 0.92), 0.35 * collar * grsFront);
+        float spotMask = (1.0 - smoothstep(0.68, 1.00, grsEll)) * grsFront;
+        float swirl = 0.90 + 0.10 * cos(grsEll * 8.0 + turb1 * 4.5);
+        vec3 spotCol = vec3(1.08, 0.60, 0.39) * swirl;
+        col = mix(col, spotCol, 0.85 * spotMask);
+      }
+
       float polar = smoothstep(48.0, 62.0, abs(latDeg));
+      float polarMottle = 0.92 + 0.08 * fbm3(u * 5.0 + vec3(1.2, 9.3, 4.7)) * detailLod;
       float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-      return mix(col, vec3(luma * 0.92), 0.45 * polar);
+      return mix(col, vec3(luma * polarMottle), 0.45 * polar);
     }
-    if (kind < 4.5) { // Saturn faint bands at 1/3 Jupiter's contrast
+    if (kind < 4.5) { // 4: Saturn — pale golden faint bands, subtle turbulence, delicate polar darkening
+      float turb = fbm3(u * vec3(2.8, 2.8, 9.0) + vec3(4.2, 1.9, 6.3)) - 0.5;
+      float wLat = latDeg + 1.15 * turb;
       vec3 base = vec3(1.14, 0.98, 0.72);
       float belt = clamp(
-        band(latDeg, 7.0, 17.0)
-        + band(latDeg, -20.0, -7.0)
-        + 0.5 * band(latDeg, 24.0, 31.0)
-        + 0.5 * band(latDeg, -33.0, -27.0),
+        band(wLat, 7.0, 17.0)
+        + band(wLat, -20.0, -7.0)
+        + 0.5 * band(wLat, 24.0, 31.0)
+        + 0.5 * band(wLat, -33.0, -27.0),
         0.0, 1.0
       ) * (1.0 / 3.0);
-      return base * mix(vec3(1.0), vec3(0.86, 0.76, 0.62), belt);
+      float fineBand = sin(radians(wLat * 7.5)) * 0.022 * detailLod;
+      vec3 col = base * mix(vec3(1.0 + fineBand), vec3(0.86, 0.76, 0.62), belt);
+      float polar = smoothstep(54.0, 82.0, abs(latDeg));
+      vec3 polarCol = col * vec3(0.84, 0.88, 0.92);
+      return mix(col, polarCol, 0.45 * polar);
     }
-    if (kind < 5.5) return vec3(0.72, 1.07, 1.13); // Uranus
-    if (kind < 6.5) return vec3(0.62, 1.05, 1.52); // Neptune
-    return vec3(1.0, 1.0, 1.0); // Pluto & Galilean moons: plain grey
+    if (kind < 5.5) { // 5: Uranus — pale cyan-teal atmosphere, subtle bright polar hood & faint banding
+      float faint = 0.028 * sin(radians(latDeg * 6.0)) + 0.018 * (fbm3(u * vec3(2.2, 2.2, 6.0)) - 0.5);
+      float hood = smoothstep(38.0, 78.0, abs(latDeg));
+      vec3 base = vec3(0.71, 1.07, 1.14) * (1.0 + faint);
+      return mix(base, vec3(0.85, 1.15, 1.19), 0.42 * hood);
+    }
+    if (kind < 6.5) { // 6: Neptune — deep azure, delicate methane cirrus streaks & subtle dark oval storm
+      float warp = fbm3(u * vec3(2.2, 2.2, 7.5) + vec3(3.1, 6.4, 2.2)) - 0.5;
+      float zonal = 0.06 * sin(radians(latDeg * 5.2 + warp * 14.0));
+      vec3 col = vec3(0.58, 1.02, 1.54) * (1.0 + zonal);
+
+      // Subtle dark oval storm near lat -20, lon 120.
+      vec3 spot = featureCoords(u, -20.0, 120.0);
+      float sEll = length(vec2(spot.x / 0.19, spot.y / 0.10));
+      float sFront = smoothstep(0.2, 0.5, spot.z);
+      float sMask = (1.0 - smoothstep(0.58, 1.0, sEll)) * sFront;
+      col = mix(col, vec3(0.38, 0.68, 1.14), 0.70 * sMask);
+
+      // Delicate bright pale methane cirrus streaks & companion rim wisp.
+      float midBand = band(abs(latDeg), 12.0, 58.0);
+      float cirrusN = fbm3(u * vec3(2.6, 2.6, 14.5) + vec3(warp * 2.2, 4.9, 1.3));
+      float cirrus = smoothstep(0.66, 0.85, cirrusN) * midBand;
+      float compWisp = exp(-((spot.y + 0.11) * (spot.y + 0.11)) / 0.0012)
+        * (1.0 - smoothstep(0.08, 0.24, abs(spot.x))) * sFront;
+      return mix(col, vec3(0.95, 1.32, 1.72), clamp(0.45 * cirrus + 0.35 * compWisp, 0.0, 0.6) * (0.4 + 0.6 * detailLod));
+    }
+    if (kind < 7.5) { // 7: Pluto — warm tan/rust tholin plains & bright icy heart-shaped Tombaugh region
+      float m = fbm3(u * 2.8 + vec3(4.3, 1.8, 9.7));
+      float darkMac = smoothstep(0.48, 0.72, fbm3(u * 2.6 + vec3(9.2, 5.4, 2.1)))
+        * (1.0 - smoothstep(28.0, 62.0, abs(latDeg)));
+      vec3 plains = mix(vec3(0.92, 0.76, 0.63), vec3(1.14, 0.99, 0.85), m);
+      plains = mix(plains, vec3(0.64, 0.42, 0.32), 0.58 * darkMac);
+
+      // Heart-shaped Tombaugh-like icy basin near lon 180, lat +6.
+      vec3 tc = featureCoords(u, 6.0, 180.0);
+      float heartFront = smoothstep(0.15, 0.45, tc.z);
+      if (heartFront > 0.0) {
+        vec2 h = vec2(tc.x / 0.34, (tc.y + 0.04) / 0.32);
+        float lobeL = length((h - vec2(-0.34, 0.22)) / vec2(0.56, 0.62));
+        float lobeR = length((h - vec2(0.32, 0.24)) / vec2(0.52, 0.60));
+        float tip = length((h - vec2(0.0, -0.22)) / vec2(0.52 - 0.18 * clamp(-h.y, 0.0, 1.0), 0.66));
+        float heartD = min(min(lobeL, lobeR), tip) + 0.10 * (fbm3(u * 6.5 + vec3(1.1, 3.7, 8.2)) - 0.5);
+        float heart = (1.0 - smoothstep(0.76, 1.02, heartD)) * heartFront;
+        vec3 iceCol = vec3(1.26, 1.20, 1.11) * (0.96 + 0.08 * fbm3(u * 8.0) * detailLod);
+        plains = mix(plains, iceCol, heart);
+      }
+      return plains;
+    }
+    if (kind < 8.5) { // 8: Io — sulfur-yellow & muted orange volcanic plains with dark caldera spots
+      float warp = fbm3(u * 3.1 + vec3(2.4, 8.8, 5.1)) - 0.5;
+      float m = fbm3(u * 3.6 + vec3(warp * 1.3, 4.1, 7.3));
+      float frost = smoothstep(0.68, 0.88, fbm3(u * 4.5 + vec3(8.3, 1.9, 12.2)));
+      vec3 col = mix(vec3(1.14, 0.72, 0.34), vec3(1.16, 1.06, 0.56), smoothstep(0.28, 0.72, m));
+      col = mix(col, vec3(1.26, 1.20, 0.84), 0.55 * frost);
+      float cal = max(
+        spotField(u, 5.5, 0.70, 0.10, 0.22, vec3(3.7, 11.2, 6.4)),
+        spotField(u, 9.5, 0.78, 0.08, 0.18, vec3(15.1, 2.8, 9.3)) * detailLod
+      );
+      return mix(col, vec3(0.28, 0.20, 0.14), 0.78 * cal);
+    }
+    if (kind < 9.5) { // 9: Europa — bright icy cream-white shell crisscrossed with reddish-brown lineae
+      float chaos = smoothstep(0.56, 0.82, fbm3(u * 3.1 + vec3(5.3, 2.7, 8.9)));
+      vec3 col = mix(vec3(1.09, 1.04, 0.95), vec3(0.98, 0.86, 0.74), 0.42 * chaos);
+      float r1 = 1.0 - abs(2.0 * noise3(u * vec3(4.2, 2.4, 5.8) + vec3(1.2, 7.3, 3.8)) - 1.0);
+      float r2 = 1.0 - abs(2.0 * noise3(u * vec3(2.8, 6.1, 4.0) + vec3(9.4, 2.1, 5.2)) - 1.0);
+      float r3 = 1.0 - abs(2.0 * noise3(u * vec3(6.4, 4.8, 2.6) + vec3(4.7, 11.6, 1.9)) - 1.0);
+      float lineae = max(
+        smoothstep(0.86, 0.98, r1),
+        max(smoothstep(0.87, 0.985, r2), smoothstep(0.88, 0.99, r3))
+      );
+      return mix(col, vec3(0.76, 0.54, 0.42), 0.45 * lineae * (0.35 + 0.65 * detailLod));
+    }
+    if (kind < 10.5) { // 10: Ganymede — mottled grey-brown cratered terrain mixed with paler grooved ice
+      float grooveMask = smoothstep(0.44, 0.64, fbm3(u * 2.9 + vec3(4.1, 8.7, 2.3)));
+      float mottle = fbm3(u * 6.0 + vec3(11.4, 3.2, 7.6)) - 0.5;
+      float grooves = sin(dot(u, vec3(18.0, 7.0, 22.0)) + mottle * 6.0) * 0.045 * detailLod;
+      vec3 dark = vec3(0.80, 0.74, 0.66) * (1.0 + 0.14 * mottle);
+      vec3 light = vec3(1.15, 1.11, 1.05) * (1.0 + grooves);
+      vec3 col = mix(dark, light, grooveMask);
+      float craters = craterField(u, 5.0, 0.34, vec3(6.1, 2.3, 13.7))
+        + 0.65 * craterField(u, 9.5, 0.30, vec3(1.8, 9.9, 4.5)) * detailLod;
+      float brightDot = spotField(u, 7.0, 0.86, 0.06, 0.13, vec3(12.2, 5.5, 3.1));
+      col *= 1.0 + 0.14 * craters * (1.0 - 0.5 * grooveMask);
+      return mix(col, vec3(1.30, 1.27, 1.21), 0.45 * brightDot);
+    }
+    // 11: Callisto — dark charcoal-brown heavily cratered crust speckled with subtle bright impact dots
+    float m = fbm3(u * 3.4 + vec3(7.2, 4.1, 10.6));
+    vec3 col = mix(vec3(0.68, 0.61, 0.54), vec3(0.88, 0.80, 0.72), m);
+    float craters = craterField(u, 5.5, 0.22, vec3(9.4, 1.7, 5.8))
+      + 0.75 * craterField(u, 11.0, 0.20, vec3(3.2, 13.5, 8.1)) * detailLod;
+    col *= 1.0 + 0.20 * craters;
+    float dots = max(
+      spotField(u, 7.5, 0.76, 0.05, 0.11, vec3(4.3, 8.9, 2.6)),
+      spotField(u, 13.0, 0.80, 0.05, 0.10, vec3(11.7, 3.4, 14.2)) * detailLod
+    );
+    return mix(col, vec3(1.36, 1.30, 1.22), 0.65 * dots);
   }
 
   void main() {
@@ -268,8 +525,9 @@ const discFragmentShader = /* glsl */ `
         }
       }
 
+      vec3 uB = normalize(vec3(pB.x, pB.y, pB.z * invP));
       float latDeg = degrees(asin(clamp(pB.z / max(length(pB), 1e-6), -1.0, 1.0)));
-      globeRgb = planetAlbedo(kind, latDeg) * (discLum * shade);
+      globeRgb = planetAlbedo(kind, latDeg, uB, aaG) * (discLum * shade);
     }
 
     vec3 outRgb = globeRgb * globeAlpha;

@@ -99,6 +99,12 @@ export function createSmallBodySource(smallBodies, data) {
       return shown(b) ? b.mag : null;
     },
 
+    framingFov(id) {
+      const entry = sources.get(id);
+      if (!entry) return 1.5;
+      return entry.body.type === 'comet' ? 1.5 : 0.3;
+    },
+
     rows(id) {
       const b = smallBodies.byId(id);
       if (!computed(b)) return [];
