@@ -75,10 +75,12 @@ test('M12b Solar System orrery, TRAPPIST-1, 51 Pegasi, Alpha Centauri, Saturn mo
   expect(satTargets.some((t) => t.name === 'Titan')).toBe(true);
   expect(satTargets.some((t) => t.name === 'Enceladus')).toBe(true);
 
-  // 6. Solitary star shows honest empty catalog note (ZERO simulated planets)
+  // 6. Solitary star shows Star | Space toggle (no System tab) + honest empty catalog note
   await page.evaluate(() => window.__wayfinder.inspect3d.close());
   await choose(page, 'Betelgeuse');
   await page.click('#info-inspect-3d');
-  await expect(page.locator('#inspect-mode-toggle')).toBeHidden();
+  await expect(page.locator('#inspect-view-system')).toHaveCount(0);
+  await expect(page.locator('#inspect-view-globe')).toBeVisible();
+  await expect(page.locator('#inspect-view-space')).toBeVisible();
   await expect(page.locator('#inspect-note')).toContainText('No confirmed exoplanets or companions in catalog.');
 });

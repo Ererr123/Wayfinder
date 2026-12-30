@@ -17,7 +17,6 @@ import { createExotics } from './exotics.js';
 import { lmtFields } from '../astro/time.js';
 import { createGrid } from './grid.js';
 import { createHorizon } from './horizon.js';
-import { createInspector3d } from './inspector-3d.js';
 import { ANCHORS } from './label-layout.js';
 import { createLabelLayer } from './labels.js';
 import { createBoundaries, createFigures } from './lines.js';
@@ -271,7 +270,39 @@ export function createSkyRenderer({
       onTap?.(x, y, Boolean(shiftKey));
     },
   });
-  const inspector3d = createInspector3d({ motion, moonTexture: moon.texture, catalog });
+  let inspector3d = null;
+  let inspectorLoadPromise = null;
+  let pendingInspectParams = null;
+  let inspectFocusCb = null;
+  let inspectLabelsCb = null;
+  let inspectDrillCb = null;
+
+  function preloadInspect3d() {
+    if (inspector3d) return Promise.resolve(inspector3d);
+    inspectorLoadPromise ??= import('./inspector-3d.js')
+      .then(({ createInspector3d }) => {
+        inspector3d = createInspector3d({ motion, moonTexture: moon.texture, catalog });
+        inspector3d.resize(width, height, pixelRatio);
+        if (inspectFocusCb) inspector3d.setFocusCallback(inspectFocusCb);
+        if (inspectLabelsCb) inspector3d.setLabelsCallback(inspectLabelsCb);
+        if (inspectDrillCb) inspector3d.setDrillCallback(inspectDrillCb);
+        if (pendingInspectParams) {
+          const p = pendingInspectParams;
+          pendingInspectParams = null;
+          if (inspector3d.open(p)) {
+            controller.setEnabled(false);
+            inspector3d.resize(width, height, pixelRatio);
+            inspector3d.attachEvents(canvas);
+          }
+        }
+        return inspector3d;
+      })
+      .catch((err) => {
+        inspectorLoadPromise = null;
+        throw err;
+      });
+    return inspectorLoadPromise;
+  }
 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
@@ -409,7 +440,7 @@ export function createSkyRenderer({
     boundaries?.setView(width, height, ratio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
-    inspector3d.resize(width, height, ratio);
+    inspector3d?.resize(width, height, ratio);
     labelVersion = -1;
     labelDirty = true;
     dirty = true;
@@ -841,7 +872,7 @@ export function createSkyRenderer({
     const nowMs = timestampMs ?? lastFrameMs ?? 0;
     const dtMs = lastFrameMs === null ? 0 : Math.min(200, Math.max(0, nowMs - lastFrameMs));
     lastFrameMs = nowMs;
-    if (inspector3d.isOpen) {
+    if (inspector3d?.isOpen) {
       renderer.info.reset();
       passes = 0;
       inspector3d.render(dtMs, renderer, post.target);
@@ -1074,7 +1105,13 @@ export function createSkyRenderer({
 
     rulerInfo: () => rulerActiveInfo,
 
+    preloadInspect3d,
     openInspect3d(params) {
+      if (!inspector3d) {
+        pendingInspectParams = params;
+        preloadInspect3d().catch((err) => console.warn(err));
+        return true;
+      }
       if (!inspector3d.open(params)) return false;
       controller.setEnabled(false);
       inspector3d.resize(width, height, pixelRatio);
@@ -1082,24 +1119,27 @@ export function createSkyRenderer({
       return true;
     },
     closeInspect3d() {
-      inspector3d.close();
+      pendingInspectParams = null;
+      inspector3d?.close();
       controller.setEnabled(true);
       labelDirty = true;
     },
-    switchInspect3dModel: (model) => inspector3d.switchModel(model),
-    setInspect3dFocusCallback: (fn) => inspector3d.setFocusCallback(fn),
-    setInspect3dLabelsCallback: (fn) => inspector3d.setLabelsCallback(fn),
-    setInspect3dDrillCallback: (fn) => inspector3d.setDrillCallback(fn),
-    clearInspect3dFocus: () => inspector3d.clearFocus(),
-    getInspect3dTargets: () => inspector3d.getPickTargets(),
-    focusInspect3dTarget: (idx) => inspector3d.focusTargetByIndex(idx),
-    resetInspect3d: () => inspector3d.reset(),
-    setInspect3dRotate: (on) => inspector3d.setAutoRotate(on),
-    isInspect3dOpen: () => inspector3d.isOpen,
-    isInspect3dRotating: () => inspector3d.isAutoRotating(),
-    orbitInspect3d: (dYaw, dPitch) => inspector3d.orbitBy(dYaw, dPitch),
-    panInspect3d: (dx, dy) => inspector3d.panBy(dx, dy),
-    getInspect3dState: () => (inspector3d.isOpen ? inspector3d.getCameraState() : null),
+    switchInspect3dModel: (model) => inspector3d?.switchModel(model) ?? false,
+    setInspect3dFocusCallback: (fn) => { inspectFocusCb = fn; inspector3d?.setFocusCallback(fn); },
+    setInspect3dLabelsCallback: (fn) => { inspectLabelsCb = fn; inspector3d?.setLabelsCallback(fn); },
+    setInspect3dDrillCallback: (fn) => { inspectDrillCb = fn; inspector3d?.setDrillCallback(fn); },
+    clearInspect3dFocus: () => inspector3d?.clearFocus(),
+    getInspect3dTargets: () => inspector3d?.getPickTargets() ?? [],
+    focusInspect3dTarget: (idx) => inspector3d?.focusTargetByIndex(idx) ?? null,
+    focusInspect3dTargetByName: (name) => inspector3d?.focusTargetByName(name) ?? null,
+    setInspect3dMoonFilter: (mode, query) => inspector3d?.setMoonFilter(mode, query) ?? null,
+    resetInspect3d: () => inspector3d?.reset(),
+    setInspect3dRotate: (on) => inspector3d?.setAutoRotate(on),
+    isInspect3dOpen: () => Boolean(inspector3d?.isOpen),
+    isInspect3dRotating: () => inspector3d?.isAutoRotating() ?? true,
+    orbitInspect3d: (dYaw, dPitch) => inspector3d?.orbitBy(dYaw, dPitch),
+    panInspect3d: (dx, dy) => inspector3d?.panBy(dx, dy),
+    getInspect3dState: () => (inspector3d?.isOpen ? inspector3d.getCameraState() : null),
 
     labels() {
       return labelLayer.boxes();

@@ -1,6 +1,7 @@
 // Zero-texture, zero-network procedural 3D small-body model builder (asteroids & comets).
 // Renders strictly before post.js so night-vision and tone-mapping pipelines stay intact.
 import * as THREE from 'three';
+import { getTexture } from '../texture-cache.js';
 
 const TAU = Math.PI * 2;
 const DEFAULT_TO_SUN = [1, 0, 0];
@@ -702,22 +703,61 @@ export function createSmallBodyModel(params = {}) {
     return { geom, mat };
   };
 
-  // 1. Nucleus mesh (opaque matte dusty regolith + comet frost vents)
-  const nucleusGeom = buildNucleusGeometry({ isComet: Boolean(isComet), seed: numericSeed });
-  const nucleusUniforms = {
-    uToSun: { value: sunDir.clone() },
-    uActivity: { value: resolvedActivity },
-    uIsComet: { value: isComet ? 1.0 : 0.0 },
-    uSeedOffset: { value: rng() * 50.0 },
-  };
-  const nucleusMat = new THREE.ShaderMaterial({
-    uniforms: nucleusUniforms,
-    vertexShader: NUCLEUS_VERT,
-    fragmentShader: NUCLEUS_FRAG,
-    transparent: false,
-    depthWrite: true,
-    depthTest: true,
-  });
+  const isCeres = String(bodyId).toLowerCase() === 'ceres';
+  let nucleusGeom;
+  let nucleusMat;
+  let nucleusUniforms;
+  if (isCeres) {
+    // 2K Dawn-derived CC BY 4.0 equirectangular map for dwarf planet 1 Ceres!
+    nucleusGeom = new THREE.SphereGeometry(0.88, 64, 48);
+    const ceresTex = getTexture('ceres.jpg', { srgb: true, repeat: true });
+    nucleusUniforms = {
+      uMap: { value: ceresTex },
+      uToSun: { value: sunDir.clone() },
+    };
+    nucleusMat = new THREE.ShaderMaterial({
+      uniforms: nucleusUniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vNW;
+        void main() {
+          vUv = uv;
+          vNW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        uniform vec3 uToSun;
+        varying vec2 vUv;
+        varying vec3 vNW;
+        void main() {
+          vec3 N = normalize(vNW);
+          vec3 L = normalize(uToSun);
+          float diff = max(0.0, dot(N, L));
+          vec3 alb = texture2D(uMap, vUv).rgb;
+          vec3 col = alb * (0.10 + 1.15 * diff);
+          gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.4)), 1.0);
+        }
+      `,
+    });
+  } else {
+    nucleusGeom = buildNucleusGeometry({ isComet: Boolean(isComet), seed: numericSeed });
+    nucleusUniforms = {
+      uToSun: { value: sunDir.clone() },
+      uActivity: { value: resolvedActivity },
+      uIsComet: { value: isComet ? 1.0 : 0.0 },
+      uSeedOffset: { value: rng() * 50.0 },
+    };
+    nucleusMat = new THREE.ShaderMaterial({
+      uniforms: nucleusUniforms,
+      vertexShader: NUCLEUS_VERT,
+      fragmentShader: NUCLEUS_FRAG,
+      transparent: false,
+      depthWrite: true,
+      depthTest: true,
+    });
+  }
   track(nucleusGeom, nucleusMat);
   const nucleusMesh = new THREE.Mesh(nucleusGeom, nucleusMat);
   nucleusMesh.name = 'nucleus';

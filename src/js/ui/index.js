@@ -299,6 +299,7 @@ export function initUi(ctx) {
       enterInspect3d({ kind: 'star', id: starIndex }, true);
     },
     onDrillDown: (info) => drillIntoInfo(info),
+    onMoonFilter: (mode, query) => view.setInspect3dMoonFilter?.(mode, query) ?? null,
   });
   view.setInspect3dFocusCallback?.((info) => inspectHud.showFocusInfo(info));
   view.setInspect3dLabelsCallback?.((items) => inspectHud.updateLabels(items));
@@ -546,6 +547,42 @@ export function initUi(ctx) {
     ];
   }
 
+  function openMoonFromSearch(parentId, moon) {
+    if (!parentId || !moon) return;
+    const parentName = parentId[0].toUpperCase() + parentId.slice(1);
+    store.set({ selection: { kind: 'body', id: parentId } });
+    inspectHistory.length = 0;
+    inspectHistory.push({ selection: { kind: 'body', id: parentId }, title: parentName });
+    const pDays = moon.periodDays ?? 0;
+    const diamKm = (moon.radiusKm ?? 0) * 2;
+    const facts = [
+      { label: 'Diameter', value: `${diamKm >= 20 ? Math.round(diamKm).toLocaleString('en-US') : diamKm.toFixed(1)} km` },
+      { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(Math.abs(pDays) >= 100 ? 1 : 2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
+    ];
+    if (Number.isFinite(moon.smaKm)) facts.push({ label: 'Semi-major axis', value: `${Math.round(moon.smaKm).toLocaleString('en-US')} km` });
+    if (moon.discYear) facts.push({ label: 'Discovered', value: String(moon.discYear) });
+    if (moon.numeral) facts.push({ label: 'Designation', value: moon.numeral });
+    enterInspect3d({
+      kind: 'detail-world',
+      id: moon.id,
+      title: moon.name,
+      subtitle: `${moon.isMajor === false ? 'Irregular' : 'Major'} satellite of ${parentName}`,
+      facts,
+      worldKind: 'moon',
+      color: moon.color,
+    }, true);
+  }
+
+  function openExoplanetFromSearch(hostName, planetName) {
+    if (!hostName) return;
+    const sel = { kind: 'exosystem', id: hostName };
+    store.set({ selection: sel });
+    enterInspect3d(sel);
+    if (planetName) {
+      view.focusInspect3dTargetByName?.(planetName);
+    }
+  }
+
   initPalette({
     root, opener: searchButton, overlays,
     providers: createProviders({
@@ -557,6 +594,8 @@ export function initUi(ctx) {
       parseCoords: parseCoordinates,
       formatCoords: formatCoordLabel,
       openPinNew: pins ? (prefill) => pins.openNew(prefill) : undefined,
+      openMoon: openMoonFromSearch,
+      openExoplanet: openExoplanetFromSearch,
     }),
   });
   const help = initHelp({ root, overlays, shortcuts });

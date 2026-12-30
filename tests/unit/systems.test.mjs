@@ -23,6 +23,14 @@ test('exoplanets.json contains full real NASA Exoplanet Archive snapshot', () =>
   const trappist = raw.hosts.find((h) => h.n === 'TRAPPIST-1');
   assert.ok(trappist, 'TRAPPIST-1 present');
   assert.equal(trappist.p.length, 7);
+  assert.ok(Number.isFinite(trappist.d) && trappist.d > 10 && trappist.d < 15, `TRAPPIST-1 distPc=${trappist.d}`);
+
+  const dso = JSON.parse(readFileSync(join(ROOT, 'public/data/deep-sky/objects.json'), 'utf8'));
+  const byId = new Map(dso.objects.map((o) => [o.id, o]));
+  assert.equal(byId.get('M31').distPc, 778000);
+  assert.equal(byId.get('M42').distPc, 412);
+  assert.ok(byId.get('M13').distPc > 6000);
+  assert.ok(byId.get('NGC869').distPc > 1800);
 
   const moons = JSON.parse(readFileSync(join(ROOT, 'public/data/systems/moons.json'), 'utf8'));
   assert.ok(moons.totalMoons >= 400, `expected >=400 moons, got ${moons.totalMoons}`);

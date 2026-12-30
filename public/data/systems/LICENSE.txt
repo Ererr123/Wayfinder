@@ -1,6 +1,5 @@
-NASA Exoplanet Archive — Planetary Systems Composite Parameters (pscomppars)
+NASA Exoplanet Archive (Planetary Systems Composite Parameters / pscomppars)
 Source: https://exoplanetarchive.ipac.caltech.edu/
-Operator: NASA Exoplanet Science Institute (Caltech/IPAC)
 Citation: NASA Exoplanet Archive, IPAC/Caltech (DOI: 10.26133/NEA13)
 Data Policy: Publicly accessible scientific catalog for research and educational use.
 Reproduce: python scripts/data/build_exoplanets.py

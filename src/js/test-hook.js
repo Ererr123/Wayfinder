@@ -130,6 +130,8 @@ export function installTestHook({
       orbit: (dYaw, dPitch) => view.orbitInspect3d?.(dYaw, dPitch),
       targets: () => view.getInspect3dTargets?.() ?? [],
       focus: (idx) => view.focusInspect3dTarget?.(idx) ?? null,
+      focusByName: (name) => view.focusInspect3dTargetByName?.(name) ?? null,
+      setMoonFilter: (mode, query = '') => view.setInspect3dMoonFilter?.(mode, query) ?? null,
       pan: (dx, dy) => view.panInspect3d?.(dx, dy),
     },
     timing: () => timing && { ...timing },

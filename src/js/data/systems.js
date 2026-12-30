@@ -393,6 +393,7 @@ function unpackHost(h, methods) {
     hd: h.hd ?? null,
     ra: h.ra ?? null,
     dec: h.dec ?? null,
+    distPc: Number.isFinite(h.d) && h.d > 0 ? h.d : null,
     teff: h.t ?? null,
     radSolar: h.r ?? null,
     massSolar: h.m ?? null,
@@ -570,4 +571,18 @@ export function hasRealMoons(bodyId) {
 
 export function getPlanetMoons(bodyId) {
   return fullMoonsByParent.get(bodyId) ?? PLANET_MOONS[bodyId] ?? [];
+}
+
+export function getAllLoadedMoons() {
+  const out = [];
+  if (fullMoonsByParent.size > 0) {
+    for (const [parentId, list] of fullMoonsByParent) {
+      for (const m of list) out.push({ parentId, moon: m });
+    }
+    return out;
+  }
+  for (const [parentId, list] of Object.entries(PLANET_MOONS)) {
+    for (const m of list) out.push({ parentId, moon: m });
+  }
+  return out;
 }

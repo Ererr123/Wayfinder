@@ -25,7 +25,9 @@ function normalizeFacts(facts) {
   return rows;
 }
 
-export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar, onDrillDown } = {}) {
+export function createInspectHud({
+  root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar, onDrillDown, onMoonFilter,
+} = {}) {
   const exitBtn = el('button', {
     type: 'button',
     id: 'inspect-exit',
@@ -97,6 +99,66 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
   modeToggle.style.pointerEvents = 'auto';
   modeToggle.hidden = true;
 
+  let moonFilterMode = 'all';
+  const moonFilterCount = el('span', { id: 'inspect-moon-count', class: 'inspect-moon-count num' });
+  const moonFilterSearch = el('input', {
+    id: 'inspect-moon-search',
+    type: 'text',
+    class: 'inspect-moon-search',
+    placeholder: 'Filter…',
+    'aria-label': 'Filter moons by name',
+    oninput: () => applyMoonFilter(),
+  });
+  const MOON_MODES = [
+    ['all', 'All'],
+    ['major', 'Major'],
+    ['prograde', 'Prograde'],
+    ['retrograde', 'Retrograde'],
+  ];
+  const moonModeBtns = MOON_MODES.map(([id, label]) => el('button', {
+    type: 'button',
+    id: `inspect-moon-${id}`,
+    class: 'inspect-moon-btn',
+    'aria-pressed': String(id === 'all'),
+    onclick: () => {
+      moonFilterMode = id;
+      syncMoonFilterBtns();
+      applyMoonFilter();
+    },
+  }, label));
+  const moonFilterBar = el('div', {
+    id: 'inspect-moon-filter',
+    class: 'surface inspect-moon-filter',
+    role: 'group',
+    'aria-label': 'Moon filter',
+  }, ...moonModeBtns, moonFilterSearch, moonFilterCount);
+  moonFilterBar.style.pointerEvents = 'auto';
+  moonFilterBar.hidden = true;
+
+  function syncMoonFilterBtns() {
+    for (let i = 0; i < MOON_MODES.length; i++) {
+      moonModeBtns[i].setAttribute('aria-pressed', String(MOON_MODES[i][0] === moonFilterMode));
+    }
+  }
+
+  function applyMoonFilter() {
+    const res = onMoonFilter?.(moonFilterMode, moonFilterSearch.value);
+    if (res && Number.isFinite(res.shown) && Number.isFinite(res.total)) {
+      setText(moonFilterCount, res.shown === res.total ? `${res.total}` : `${res.shown}/${res.total}`);
+    }
+  }
+
+  function syncMoonFilterVisibility(model) {
+    const isMoons = Boolean(model?.type === 'system' && model?.mode === 'planet-moons' && (model.moons?.length ?? 0) > 6);
+    moonFilterBar.hidden = !isMoons;
+    if (isMoons) {
+      moonFilterMode = 'all';
+      moonFilterSearch.value = '';
+      syncMoonFilterBtns();
+      setText(moonFilterCount, String(model.moons.length));
+    }
+  }
+
   const resetBtn = el('button', {
     type: 'button',
     id: 'inspect-reset',
@@ -128,7 +190,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     class: 'inspect-hud',
     role: 'region',
     'aria-label': '3D object inspection',
-  }, labelsLayer, exitBtn, modeToggle, card, controls);
+  }, labelsLayer, exitBtn, modeToggle, moonFilterBar, card, controls);
   Object.assign(element.style, {
     position: 'fixed',
     inset: '0',
@@ -192,6 +254,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
           renderModeToggle(views, activeViewId);
           applyCardContent(baseParams, false);
           onSwitchView?.(v);
+          syncMoonFilterVisibility(v.model);
         },
       }, v.label);
       return btn;
@@ -277,6 +340,8 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     setText(exitBtn, backLabel ? `← Back to ${backLabel}` : '← Back to sky');
     applyCardContent(baseParams, false);
     renderModeToggle(baseParams.views, activeViewId);
+    const activeView = baseParams.views?.find((v) => v.id === activeViewId);
+    syncMoonFilterVisibility(activeView?.model ?? baseParams.model);
     setRotating(isAutoRotating === undefined ? rotating : isAutoRotating);
     updateLabels(null);
     element.hidden = false;
@@ -294,6 +359,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
   function hide() {
     element.hidden = true;
     modeToggle.hidden = true;
+    moonFilterBar.hidden = true;
     focusBackBtn.hidden = true;
     openStarBtn.hidden = true;
     updateLabels(null);

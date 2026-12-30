@@ -653,9 +653,48 @@ function buildPlanetMoons(params, track) {
   track(sharedMinorGeom, minorMatPro);
   track(sharedMinorGeom, minorMatRetro);
 
+  const minorProRows = [];
+  const minorRetroRows = [];
+  for (let i = 0; i < moonList.length; i++) {
+    const m = moonList[i];
+    if (m.isMajor === false) {
+      if ((m.periodDays ?? 1) < 0) minorRetroRows.push(m);
+      else minorProRows.push(m);
+    }
+  }
+
+  // Two GPU instanced draw calls for ALL irregular outer moonlets (e.g. 280 Saturnian moons -> 2 draw calls!)
+  const minorProInst = minorProRows.length
+    ? new THREE.InstancedMesh(sharedMinorGeom, minorMatPro, minorProRows.length)
+    : null;
+  const minorRetroInst = minorRetroRows.length
+    ? new THREE.InstancedMesh(sharedMinorGeom, minorMatRetro, minorRetroRows.length)
+    : null;
+  if (minorProInst) {
+    minorProInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    minorProInst.frustumCulled = false;
+    minorProInst.name = `minor-pro:${params.bodyId}`;
+    group.add(minorProInst);
+  }
+  if (minorRetroInst) {
+    minorRetroInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    minorRetroInst.frustumCulled = false;
+    minorRetroInst.name = `minor-retro:${params.bodyId}`;
+    group.add(minorRetroInst);
+  }
+
+  const tmpMat = new THREE.Matrix4();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3();
+  const zeroScale = new THREE.Vector3(0, 0, 0);
+  const filterEntries = [];
+  let nextProIdx = 0;
+  let nextRetroIdx = 0;
+
   for (let i = 0; i < moonList.length; i++) {
     const m = moonList[i];
     const isMajor = m.isMajor !== false;
+    const isRetro = (m.periodDays ?? 1) < 0;
     const r = m.orbitRadiiHost ?? (2.0 + i * 0.75);
     if (r > maxOrbit) maxOrbit = r;
     const incl = m.inclRad ?? 0;
@@ -665,7 +704,7 @@ function buildPlanetMoons(params, track) {
     const og = buildOrbitEllipse(r, 0, isMajor ? 96 : 64, incl, asc);
     const baseOp = isMajor ? 0.22 : 0.0;
     const om = new THREE.LineBasicMaterial({
-      color: (m.periodDays ?? 1) < 0 ? 0x7aa2d0 : 0xa8bcd2,
+      color: isRetro ? 0x7aa2d0 : 0xa8bcd2,
       transparent: true,
       opacity: baseOp,
       depthWrite: false,
@@ -675,24 +714,13 @@ function buildPlanetMoons(params, track) {
     line.visible = isMajor;
     group.add(line);
 
-    let mesh;
-    if (isMajor) {
-      const moonR = clamp(0.06 + 0.08 * Math.sqrt((m.radiusKm ?? 1000) / Math.max(hostEqKm, 1000)), 0.075, 0.22);
-      mesh = createMoonMesh(m, moonR, toSun, track);
-    } else {
-      mesh = new THREE.Mesh(sharedMinorGeom, (m.periodDays ?? 1) < 0 ? minorMatRetro : minorMatPro);
-      const s = clamp(0.65 + Math.log10(Math.max(1, m.radiusKm ?? 1)) * 0.35, 0.65, 1.5);
-      mesh.scale.setScalar(s);
-    }
-
     const ang = Number.isFinite(m.angleRad) ? m.angleRad : (i * 1.9);
-    positionOnOrbit(mesh.position, r, 0, ang, incl, asc);
-    group.add(mesh);
+    const pos = new THREE.Vector3();
+    positionOnOrbit(pos, r, 0, ang, incl, asc);
 
     const pDays = m.periodDays ?? 5;
     const sign = pDays < 0 ? -1 : 1;
     const omega = sign * clamp(0.55 / Math.pow(Math.max(0.25, Math.abs(pDays)), 0.42), 0.025, 0.9);
-    orbiters.push({ mesh, r, angle: ang, omega, incl, asc });
 
     const facts = [
       { label: 'Diameter', value: `${((m.radiusKm ?? 0) * 2) >= 20 ? Math.round((m.radiusKm ?? 0) * 2).toLocaleString('en-US') : ((m.radiusKm ?? 0) * 2).toFixed(1)} km` },
@@ -714,12 +742,47 @@ function buildPlanetMoons(params, track) {
         worldKind: 'moon',
         color: m.color,
       };
-    pickTargets.push({
-      mesh,
+
+    let pickMesh;
+    let instanceId;
+    let labelRef = null;
+    let orbiter;
+    if (isMajor) {
+      const moonR = clamp(0.06 + 0.08 * Math.sqrt((m.radiusKm ?? 1000) / Math.max(hostEqKm, 1000)), 0.075, 0.22);
+      const mesh = createMoonMesh(m, moonR, toSun, track);
+      mesh.position.copy(pos);
+      group.add(mesh);
+      pickMesh = mesh;
+      labelRef = {
+        text: m.name,
+        pos: mesh.position,
+        priority: 60 + Math.min(35, Math.sqrt(m.radiusKm ?? 10)),
+        isNamed: true,
+        visible: true,
+      };
+      labelEntries.push(labelRef);
+      orbiter = { mesh, pos: mesh.position, r, angle: ang, omega, incl, asc, visible: true };
+    } else {
+      const inst = isRetro ? minorRetroInst : minorProInst;
+      instanceId = isRetro ? nextRetroIdx++ : nextProIdx++;
+      const s = clamp(0.65 + Math.log10(Math.max(1, m.radiusKm ?? 1)) * 0.35, 0.65, 1.5);
+      tmpScale.setScalar(s);
+      tmpMat.compose(pos, tmpQuat, tmpScale);
+      inst.setMatrixAt(instanceId, tmpMat);
+      pickMesh = inst;
+      orbiter = { inst, instanceId, baseScale: s, pos, r, angle: ang, omega, incl, asc, visible: true };
+    }
+    orbiters.push(orbiter);
+
+    const target = {
+      mesh: pickMesh,
+      instanceId,
       orbitLine: line,
-      pos: mesh.position,
+      pos: orbiter.pos,
       baseOpacity: baseOp,
       isMinor: !isMajor,
+      isRetro,
+      visible: true,
       info: {
         kind: 'moon',
         name: m.name,
@@ -728,15 +791,53 @@ function buildPlanetMoons(params, track) {
         drillTarget,
         canOpenDetail: true,
       },
+    };
+    pickTargets.push(target);
+    filterEntries.push({
+      nameLower: String(m.name ?? '').toLowerCase(),
+      isMajor,
+      isRetro,
+      orbiter,
+      target,
+      line,
+      labelRef,
     });
-    if (isMajor) {
-      labelEntries.push({
-        text: m.name,
-        pos: mesh.position,
-        priority: 60 + Math.min(35, Math.sqrt(m.radiusKm ?? 10)),
-        isNamed: true,
-      });
+  }
+
+  function flushMinorMatrices() {
+    if (minorProInst) minorProInst.instanceMatrix.needsUpdate = true;
+    if (minorRetroInst) minorRetroInst.instanceMatrix.needsUpdate = true;
+  }
+  flushMinorMatrices();
+
+  function setMoonFilter(mode = 'all', query = '') {
+    const m = mode === 'major' || mode === 'prograde' || mode === 'retrograde' ? mode : 'all';
+    const q = String(query ?? '').trim().toLowerCase();
+    let shown = 0;
+    for (let i = 0; i < filterEntries.length; i++) {
+      const e = filterEntries[i];
+      const matchMode = m === 'all'
+        || (m === 'major' && e.isMajor)
+        || (m === 'prograde' && !e.isRetro)
+        || (m === 'retrograde' && e.isRetro);
+      const matchQuery = !q || e.nameLower.includes(q);
+      const show = matchMode && matchQuery;
+      if (show) shown++;
+      e.orbiter.visible = show;
+      e.target.visible = show;
+      if (e.isMajor) {
+        e.orbiter.mesh.visible = show;
+        e.line.visible = show;
+        if (e.labelRef) e.labelRef.visible = show;
+      } else {
+        if (!show) e.line.visible = false;
+        tmpScale.setScalar(show ? e.orbiter.baseScale : 0);
+        tmpMat.compose(e.orbiter.pos, tmpQuat, show ? tmpScale : zeroScale);
+        e.orbiter.inst.setMatrixAt(e.orbiter.instanceId, tmpMat);
+      }
     }
+    flushMinorMatrices();
+    return { shown, total: filterEntries.length };
   }
 
   return {
@@ -744,12 +845,25 @@ function buildPlanetMoons(params, track) {
     maxRadius: Math.min(maxOrbit + 0.8, 14.0),
     pickTargets,
     labelEntries,
+    setMoonFilter,
+    moonCount: filterEntries.length,
     update(dt) {
       hostBody.update(dt);
+      let touchedPro = false;
+      let touchedRetro = false;
       for (const o of orbiters) {
-        o.angle += o.omega * dt;
-        positionOnOrbit(o.mesh.position, o.r, 0, o.angle, o.incl, o.asc);
+        if (dt > 0) o.angle += o.omega * dt;
+        positionOnOrbit(o.pos, o.r, 0, o.angle, o.incl, o.asc);
+        if (o.inst) {
+          tmpScale.setScalar(o.visible ? o.baseScale : 0);
+          tmpMat.compose(o.pos, tmpQuat, o.visible ? tmpScale : zeroScale);
+          o.inst.setMatrixAt(o.instanceId, tmpMat);
+          if (o.inst === minorProInst) touchedPro = true;
+          else touchedRetro = true;
+        }
       }
+      if (touchedPro) minorProInst.instanceMatrix.needsUpdate = true;
+      if (touchedRetro) minorRetroInst.instanceMatrix.needsUpdate = true;
     },
     disposeExtra() {
       hostBody.dispose();
@@ -785,6 +899,8 @@ export function createSystemModel(params = {}) {
     pickTargets: built.pickTargets,
     labelEntries: built.labelEntries,
     highlightTarget,
+    setMoonFilter: built.setMoonFilter ?? null,
+    moonCount: built.moonCount ?? 0,
     update(dtSeconds) {
       const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;
       built.update(dt);

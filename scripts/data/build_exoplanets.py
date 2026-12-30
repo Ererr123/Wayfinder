@@ -28,7 +28,7 @@ OUT_LICENSE = OUT_DIR / "LICENSE.txt"
 
 TAP_URL = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
 ADQL = (
-    "select hostname,pl_name,pl_letter,ra,dec,"
+    "select hostname,pl_name,pl_letter,ra,dec,sy_dist,"
     "pl_orbper,pl_orbsmax,pl_orbeccen,pl_orbincl,"
     "pl_rade,pl_bmasse,pl_eqt,"
     "st_teff,st_rad,st_mass,st_lum,"
@@ -205,6 +205,7 @@ def main() -> int:
                 "hygIdx": hyg_idx,
                 "ra": clean_num(r.get("ra"), 5),
                 "dec": clean_num(r.get("dec"), 5),
+                "dist": clean_num(r.get("sy_dist"), 3),
                 "teff": clean_num(r.get("st_teff"), 0),
                 "rad": clean_num(r.get("st_rad"), 3),
                 "mass": clean_num(r.get("st_mass"), 3),
@@ -277,6 +278,8 @@ def main() -> int:
         if h["ra"] is not None and h["dec"] is not None:
             entry["ra"] = h["ra"]
             entry["dec"] = h["dec"]
+        if h["dist"] is not None and h["dist"] > 0:
+            entry["d"] = h["dist"]
         if h["teff"] is not None:
             entry["t"] = h["teff"]
         if h["rad"] is not None:

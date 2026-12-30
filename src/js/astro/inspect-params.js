@@ -2,7 +2,7 @@
 // small-body, and deep-sky entries. Zero external dependencies; never fabricates unknown facts.
 import { BODIES, SATURN_RINGS } from '../data/bodies.js';
 import { EXOTIC_TYPE_LABELS } from '../data/exotics.js';
-import { getClusterMembers, getStarNeighborhood } from '../data/neighborhood.js';
+import { getClusterMembers, getStarNeighborhood, getStarNeighborhoodAtCoords } from '../data/neighborhood.js';
 import {
   MOON_CATALOG_NOTES, SOLAR_SYSTEM_PLANETS, getPlanetMoons, hasRealMoons, lookupStarSystem,
 } from '../data/systems.js';
@@ -792,6 +792,9 @@ function buildExoSystemParams(selection, exoHost, catalog = null) {
   const facts = [
     { label: 'Confirmed planets', value: String(exoHost.planets.length) },
   ];
+  if (Number.isFinite(exoHost.distPc) && exoHost.distPc > 0) {
+    facts.push({ label: 'Distance', value: fmtDistanceLy(exoHost.distPc) });
+  }
   if (Number.isFinite(exoHost.teff)) facts.push({ label: 'Star temp.', value: `${fmtInt(exoHost.teff)} K` });
   if (Number.isFinite(exoHost.radSolar)) facts.push({ label: 'Star radius', value: `${exoHost.radSolar.toFixed(2)} R☉` });
   if (Number.isFinite(exoHost.massSolar)) facts.push({ label: 'Star mass', value: `${exoHost.massSolar.toFixed(2)} M☉` });
@@ -826,7 +829,16 @@ function buildExoSystemParams(selection, exoHost, catalog = null) {
   };
   let spaceCatalogIdx = exoHost.hip ? (catalog?.indexOfHip?.(exoHost.hip) ?? -1) : -1;
   if (spaceCatalogIdx < 0) spaceCatalogIdx = catalog?.indexOfName?.(exoHost.name) ?? -1;
-  const nbr = spaceCatalogIdx >= 0 ? getStarNeighborhood(spaceCatalogIdx, catalog) : null;
+  const nbr = spaceCatalogIdx >= 0
+    ? getStarNeighborhood(spaceCatalogIdx, catalog)
+    : getStarNeighborhoodAtCoords({
+      name: exoHost.name,
+      raDeg: exoHost.ra,
+      decDeg: exoHost.dec,
+      distPc: exoHost.distPc,
+      teff: tempK,
+      rgb,
+    }, catalog);
   const spaceModel = nbr ? { type: 'neighborhood', mode: 'space', id: `exo:${exoHost.name}`, ...nbr } : null;
   return {
     kind: 'exosystem',

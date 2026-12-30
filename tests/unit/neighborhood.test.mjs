@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getClusterMembers, getStarNeighborhood, getRealBackdropStars } from '../../src/js/data/neighborhood.js';
+import { getClusterMembers, getStarNeighborhood, getStarNeighborhoodAtCoords, getRealBackdropStars } from '../../src/js/data/neighborhood.js';
 import { FAMOUS_BINARIES } from '../../src/js/data/systems.js';
 
 function makeMockCatalog() {
@@ -72,4 +72,22 @@ test('Rigel multiple star system is registered in FAMOUS_BINARIES', () => {
   assert.ok(rigel);
   assert.ok(rigel.companions.some((c) => c.name === 'Rigel B'));
   assert.ok(rigel.companions.some((c) => c.name === 'Rigel C'));
+});
+
+test('getStarNeighborhoodAtCoords resolves real neighbors around non-HYG exoplanet hosts', () => {
+  const cat = makeMockCatalog();
+  const trappistNbr = getStarNeighborhoodAtCoords({
+    name: 'TRAPPIST-1',
+    raDeg: 346.622,
+    decDeg: -5.041,
+    distPc: 12.47,
+    teff: 2566,
+  }, cat);
+  assert.ok(trappistNbr);
+  assert.equal(trappistNbr.center.name, 'TRAPPIST-1');
+  assert.ok(trappistNbr.neighbors.length > 0);
+  assert.ok(trappistNbr.neighbors.some((n) => n.name === 'Sirius'));
+  assert.ok(trappistNbr.neighbors.some((n) => n.name === 'Procyon'));
+
+  assert.equal(getStarNeighborhoodAtCoords({ name: 'NoDist', raDeg: 10, decDeg: 20, distPc: null }, cat), null);
 });

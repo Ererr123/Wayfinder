@@ -1,5 +1,6 @@
 // The palette's sources. M5 to M7 add to this list; the palette itself does not change.
 import { normalize } from '../data/designation.js';
+import { getAllLoadedMoons, getExoplanetHosts } from '../data/systems.js';
 import { matchScore } from './match.js';
 
 // choose(selection) selects an object and turns the view to it.
@@ -78,11 +79,95 @@ function createCoordProvider({ parseCoords, formatCoords, aim, openPinNew }) {
   };
 }
 
-export function createProviders({ objects, choose, commands, aim, parseCoords, formatCoords, openPinNew }) {
+function createMoonSearchProvider({ openMoon }) {
+  if (!openMoon) return null;
+  const cap = (s) => (s ? s[0].toUpperCase() + s.slice(1) : '');
+  return {
+    id: 'moons',
+    search(query, limit = 6) {
+      const q = normalize(query);
+      if (!q || q.length < 2) return [];
+      const hits = [];
+      for (const { parentId, moon } of getAllLoadedMoons()) {
+        // Native sky ephemeris bodies (Moon, Io, Europa, Ganymede, Callisto) already appear in Objects.
+        if (['moon', 'io', 'europa', 'ganymede', 'callisto'].includes(moon.id)) continue;
+        const c = normalize(moon.name);
+        if (!c) continue;
+        let score = null;
+        if (c === q) score = 0.99;
+        else if (c.startsWith(q)) score = 0.88;
+        else if (c.includes(q) && q.length >= 4) score = 0.72;
+        if (score !== null) {
+          const diamKm = (moon.radiusKm ?? 0) * 2;
+          const diam = diamKm >= 20 ? `${Math.round(diamKm).toLocaleString('en-US')} km` : `${diamKm.toFixed(1)} km`;
+          hits.push({
+            key: `moon:${parentId}:${moon.id}`,
+            label: moon.name,
+            detail: `${moon.isMajor === false ? 'Irregular moon' : 'Moon'} of ${cap(parentId)} · ${diam}`,
+            value: '3D',
+            score,
+            run: () => openMoon(parentId, moon),
+          });
+        }
+      }
+      hits.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+      return hits.slice(0, limit);
+    },
+  };
+}
+
+function createExoplanetSearchProvider({ openExoplanet }) {
+  if (!openExoplanet) return null;
+  return {
+    id: 'exoplanets',
+    search(query, limit = 6) {
+      const q = normalize(query);
+      if (!q || q.length < 4) return [];
+      const hosts = getExoplanetHosts();
+      if (!hosts.length) return [];
+      const hits = [];
+      for (let i = 0; i < hosts.length; i++) {
+        const h = hosts[i];
+        const hn = normalize(h.name);
+        if (!q.startsWith(hn) && !hn.startsWith(q.slice(0, Math.min(q.length, 4)))) continue;
+        for (let j = 0; j < h.planets.length; j++) {
+          const p = h.planets[j];
+          const pn = normalize(p.name);
+          let score = null;
+          if (pn === q) score = 0.995;
+          else if (pn.startsWith(q) && q.length >= hn.length + 1) score = 0.89;
+          if (score !== null) {
+            const bits = [];
+            if (Number.isFinite(p.radEarth)) bits.push(`${p.radEarth.toFixed(2)} R⊕`);
+            if (Number.isFinite(p.eqTempK)) bits.push(`~${Math.round(p.eqTempK)} K`);
+            hits.push({
+              key: `exoplanet:${p.name}`,
+              label: p.name,
+              detail: `Confirmed exoplanet · ${h.name}${bits.length ? ` (${bits.join(', ')})` : ''}`,
+              value: '3D',
+              score,
+              run: () => openExoplanet(h.name, p.name),
+            });
+          }
+        }
+      }
+      hits.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+      return hits.slice(0, limit);
+    },
+  };
+}
+
+export function createProviders({
+  objects, choose, commands, aim, parseCoords, formatCoords, openPinNew, openMoon, openExoplanet,
+}) {
   const list = [
     createObjectProvider({ objects, choose }),
     createCommandProvider(commands),
   ];
+  const moons = createMoonSearchProvider({ openMoon });
+  if (moons) list.push(moons);
+  const exoplanets = createExoplanetSearchProvider({ openExoplanet });
+  if (exoplanets) list.push(exoplanets);
   const coords = createCoordProvider({ parseCoords, formatCoords, aim, openPinNew });
   if (coords) list.push(coords);
   return list;

@@ -285,6 +285,7 @@ async function init() {
   let dsoReady = null;
   let exoReady = null;
   let moonsReady = null;
+  let inspect3dReady = null;
   function startDeepSkyLoad() {
     dsoReady ??= dsoSource.ready().catch((err) => {
       console.warn(err);
@@ -306,6 +307,13 @@ async function init() {
     });
     return moonsReady;
   }
+  function startInspect3dPreload() {
+    inspect3dReady ??= view.preloadInspect3d?.().catch((err) => {
+      console.warn(err);
+      inspect3dReady = null;
+    });
+    return inspect3dReady;
+  }
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
     installTestHook({
@@ -318,6 +326,7 @@ async function init() {
     startDeepSkyLoad();
     startExoplanetLoad();
     startMoonsLoad();
+    startInspect3dPreload();
   }
 
   function frame(timestampMs) {
@@ -335,12 +344,14 @@ async function init() {
         startDeepSkyLoad();
         startExoplanetLoad();
         startMoonsLoad();
+        startInspect3dPreload();
       } else if (url.test) {
         const waits = [];
         if (boundariesPromise) waits.push(boundariesPromise);
         if (dsoReady) waits.push(dsoReady);
         if (exoReady) waits.push(exoReady);
         if (moonsReady) waits.push(moonsReady);
+        if (inspect3dReady) waits.push(inspect3dReady);
         if (waits.length) {
           Promise.allSettled(waits).then(() => markReady({ catalogReadyMs, firstFrameMs }));
         } else {

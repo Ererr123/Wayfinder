@@ -286,27 +286,37 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(ndc, camera);
-    const meshes = activeModel.pickTargets.map((t) => t.mesh);
+    const meshes = Array.from(new Set(
+      activeModel.pickTargets
+        .filter((t) => t.visible !== false && t.mesh?.visible !== false)
+        .map((t) => t.mesh),
+    ));
     const hits = raycaster.intersectObjects(meshes, false);
-    if (!hits.length) {
+    let target = null;
+    for (let h = 0; h < hits.length; h++) {
+      const hit = hits[h];
+      const match = activeModel.pickTargets.find((t) => (
+        t.visible !== false
+        && t.mesh === hit.object
+        && (t.instanceId === undefined || t.instanceId === hit.instanceId)
+      ));
+      if (match) { target = match; break; }
+    }
+    if (!target) {
       focusedTarget = null;
       activeModel.highlightTarget?.(null);
       orbit.setTarget(0, 0, 0);
       focusCallback?.(null);
       return null;
     }
-    const target = activeModel.pickTargets.find((t) => t.mesh === hits[0].object) ?? null;
-    if (target) {
-      focusedTarget = target;
-      drillCooldown = false;
-      activeModel.highlightTarget?.(target);
-      if (target.pos) {
-        orbit.setTarget(target.pos.x, target.pos.y, target.pos.z, Math.min(orbit.getState().distance, 4.4));
-      }
-      focusCallback?.(target.info);
-      return target.info;
+    focusedTarget = target;
+    drillCooldown = false;
+    activeModel.highlightTarget?.(target);
+    if (target.pos) {
+      orbit.setTarget(target.pos.x, target.pos.y, target.pos.z, Math.min(orbit.getState().distance, 4.4));
     }
-    return null;
+    focusCallback?.(target.info);
+    return target.info;
   }
 
   function close() {
@@ -352,6 +362,25 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
       }
       focusCallback?.(target.info);
       return target.info;
+    },
+    focusTargetByName(name) {
+      const want = String(name ?? '').trim().toLowerCase();
+      if (!want || !activeModel?.pickTargets?.length) return null;
+      const idx = activeModel.pickTargets.findIndex((t) => String(t.info?.name ?? '').toLowerCase() === want);
+      if (idx < 0) return null;
+      const target = activeModel.pickTargets[idx];
+      focusedTarget = target;
+      drillCooldown = false;
+      activeModel.highlightTarget?.(target);
+      if (target.pos) {
+        orbit.setTarget(target.pos.x, target.pos.y, target.pos.z, Math.min(orbit.getState().distance, 4.8));
+      }
+      focusCallback?.(target.info);
+      return target.info;
+    },
+    setMoonFilter(mode, query = '') {
+      if (!activeModel?.setMoonFilter) return null;
+      return activeModel.setMoonFilter(mode, query);
     },
 
     attachEvents(canvas) {
@@ -485,6 +514,7 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
           const projected = [];
           for (let i = 0; i < entries.length; i++) {
             const e = entries[i];
+            if (e.visible === false) continue;
             projTmp.copy(e.pos).applyMatrix4(activeModel.group.matrixWorld).project(camera);
             if (projTmp.z < -1 || projTmp.z > 1) continue;
             const x = (projTmp.x + 1) * 0.5 * width;

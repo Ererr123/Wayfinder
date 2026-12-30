@@ -193,30 +193,7 @@ export function getClusterMembers(dsoEntry, catalog, { maxMembers = 180 } = {}) 
   };
 }
 
-// Real 3D interstellar neighborhood around ANY star (or Sun when starId === 'sun').
-export function getStarNeighborhood(starId, catalog, { maxNeighbors = 220, maxNamed = 28 } = {}) {
-  if (!catalog) return null;
-  const idx = buildSpatialIndex(catalog);
-  if (!idx) return null;
-  const isSun = starId === 'sun';
-
-  let cx = 0;
-  let cy = 0;
-  let cz = 0;
-  let centerStar = null;
-  let centerIdx = -1;
-
-  if (isSun) {
-    centerStar = { name: 'Sun', designation: 'Sol', spect: 'G2V', mag: -26.74, distPc: 0 };
-  } else {
-    centerIdx = Number.isInteger(starId) ? starId : -1;
-    if (centerIdx < 0 || centerIdx >= idx.total || !idx.valid[centerIdx]) return null;
-    cx = idx.xyz[centerIdx * 3];
-    cy = idx.xyz[centerIdx * 3 + 1];
-    cz = idx.xyz[centerIdx * 3 + 2];
-    centerStar = catalog.getStar(centerIdx);
-  }
-
+function buildNeighborhoodFromPoint({ cx, cy, cz, centerIdx = -1, centerInfo, isSun = false }, idx, catalog, { maxNeighbors = 220, maxNamed = 28 } = {}) {
   // Gather candidate real stars sorted by true 3D Euclidean distance in parsecs.
   // Keep named landmarks separately so iconic constellation neighbors (e.g. Orion stars near Rigel)
   // are surfaced alongside the physically closest neighbors!
@@ -296,27 +273,98 @@ export function getStarNeighborhood(starId, catalog, { maxNeighbors = 220, maxNa
 
   // Reference ring radii in light-years
   const maxLy = pcToLy(maxD);
-  const ringCandidates = [5, 10, 20, 50, 100, 200, 400];
+  const ringCandidates = [5, 10, 20, 50, 100, 200, 400, 800, 1500];
   const rings = ringCandidates
     .filter((ly) => ly < maxLy * 0.92 && ly > maxLy * 0.14)
     .slice(0, 3)
     .map((ly) => ({ ly, radius: pcToScene(ly / 3.26156) }));
 
+  return {
+    center: centerInfo,
+    neighbors,
+    maxDistLy: maxLy,
+    rings,
+    maxRadius: visualMax + 0.8,
+  };
+}
+
+// Real 3D interstellar neighborhood around ANY star (or Sun when starId === 'sun').
+export function getStarNeighborhood(starId, catalog, opts = {}) {
+  if (!catalog) return null;
+  const idx = buildSpatialIndex(catalog);
+  if (!idx) return null;
+  const isSun = starId === 'sun';
+
+  let cx = 0;
+  let cy = 0;
+  let cz = 0;
+  let centerStar = null;
+  let centerIdx = -1;
+
+  if (isSun) {
+    centerStar = { name: 'Sun', designation: 'Sol', spect: 'G2V', mag: -26.74, distPc: 0 };
+  } else {
+    centerIdx = Number.isInteger(starId) ? starId : -1;
+    if (centerIdx < 0 || centerIdx >= idx.total || !idx.valid[centerIdx]) return null;
+    cx = idx.xyz[centerIdx * 3];
+    cy = idx.xyz[centerIdx * 3 + 1];
+    cz = idx.xyz[centerIdx * 3 + 2];
+    centerStar = catalog.getStar(centerIdx);
+  }
+
   const centerRgb = isSun
     ? [1.0, 0.92, 0.72]
     : starRgb(centerStar?.ci ?? null, centerStar?.spect ?? null, [1, 1, 1]);
 
-  return {
-    center: {
+  return buildNeighborhoodFromPoint({
+    cx,
+    cy,
+    cz,
+    centerIdx,
+    isSun,
+    centerInfo: {
       id: starId,
       name: centerStar?.name || centerStar?.designation || `Star ${starId}`,
       spect: centerStar?.spect || null,
       distLy: isSun ? 0 : pcToLy(centerStar?.distPc ?? 0),
       rgb: centerRgb,
     },
-    neighbors,
-    maxDistLy: maxLy,
-    rings,
-    maxRadius: visualMax + 0.8,
-  };
+  }, idx, catalog, opts);
+}
+
+// Real 3D interstellar neighborhood around arbitrary J2000 coordinates (e.g., all 4,877 NASA
+// exoplanet hosts including TRAPPIST-1, Kepler-186, and GJ 581 that are fainter than HYG v4.2).
+export function getStarNeighborhoodAtCoords({ name, raDeg, decDeg, distPc, teff = null, rgb = null }, catalog, opts = {}) {
+  if (!catalog) return null;
+  if (!Number.isFinite(raDeg) || !Number.isFinite(decDeg) || !Number.isFinite(distPc) || distPc <= 0 || distPc >= PC_MISSING_MAX) {
+    return null;
+  }
+  const idx = buildSpatialIndex(catalog);
+  if (!idx) return null;
+
+  const raRad = raDeg * DEG;
+  const decRad = decDeg * DEG;
+  const cosDec = Math.cos(decRad);
+  const cx = cosDec * Math.cos(raRad) * distPc;
+  const cy = cosDec * Math.sin(raRad) * distPc;
+  const cz = Math.sin(decRad) * distPc;
+
+  const centerRgb = rgb ?? (Number.isFinite(teff)
+    ? starRgb(Math.max(-0.3, Math.min(2.0, 4600 / Math.max(2000, teff) - 0.1)), null, [1, 0.9, 0.78])
+    : [1.0, 0.9, 0.78]);
+
+  return buildNeighborhoodFromPoint({
+    cx,
+    cy,
+    cz,
+    centerIdx: -1,
+    isSun: false,
+    centerInfo: {
+      id: `exo:${name}`,
+      name: name || 'Host star',
+      spect: null,
+      distLy: pcToLy(distPc),
+      rgb: centerRgb,
+    },
+  }, idx, catalog, opts);
 }
