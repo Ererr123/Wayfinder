@@ -127,6 +127,8 @@ function setRotation(object, m) {
   object.matrixWorldNeedsUpdate = true;
 }
 
+const COMPILE_TIMEOUT_MS = 8000; // a lost context must not leave the sky black for good
+
 export function createSkyRenderer({
   canvas, catalog, positionOf, ephemeris = null, objects = null, figures: figureData, labelRoot, motion, onTap,
 }) {
@@ -245,7 +247,7 @@ export function createSkyRenderer({
   const eqdGroup = new THREE.Object3D();
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
-  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, exotics.object, sun.object, moon.object, planets.points, planets.discs, ruler.object, marker.object);
+  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, exotics.object, sun.object, moon.object, planets.points, ruler.object, marker.object);
   scene.add(dome.object, eqjGroup, eqdGroup, grid.object, meteors.object, horizon.object);
 
   let width = 1;
@@ -379,6 +381,7 @@ export function createSkyRenderer({
   let dsoEnvKeyMoonLit = false;
   let dsoEnvKeyMoonAlt = NaN;
   let dsoEnvKeyMoonPhase = NaN;
+  let dsoEnvKeyMoonFactor = 1;
   let dsoSkyNl = skyNanolamberts(nightLuminance(90, DEFAULT_SETTINGS.bortle), 0);
   let dsoTwilight = 1;
   let dsoNelm = nakedEyeLimit(DEFAULT_SETTINGS.bortle);
@@ -526,7 +529,7 @@ export function createSkyRenderer({
       priority: 70,
       position(i, out) {
         const b = bodyList[i];
-        if (b.distAu <= 0 || b.hidden) return null;
+        if (b.distAu <= 0 || b.hidden || b.eclipsed) return null;
         if (enlargeActive && planets.drawnPosition(b.id, out)) return out;
         out[0] = b.pos[0];
         out[1] = b.pos[1];
@@ -536,7 +539,7 @@ export function createSkyRenderer({
       weight(i, view) {
         if (!showAnnotations || !settings.objectNames) return 0;
         const b = bodyList[i];
-        if (b.distAu <= 0 || b.hidden) return 0;
+        if (b.distAu <= 0 || b.hidden || b.eclipsed) return 0;
         if (selectedSelection?.kind === 'body' && selectedSelection.id === b.id) return 0;
         if (b.parent === 'jupiter' && view.fov >= 1) return 0;
         if (b.id !== 'sun' && b.id !== 'moon' && b.mag > limit) return 0;
@@ -721,12 +724,14 @@ export function createSkyRenderer({
       || Math.abs(dsoSunAlt - dsoEnvKeySun) > 0.1
       || moonLit !== dsoEnvKeyMoonLit
       || (moonLit && (Math.abs(moonAltDeg - dsoEnvKeyMoonAlt) > 0.2 || Math.abs(moonPhase - dsoEnvKeyMoonPhase) > 0.5))
+      || (moonLit && Math.abs(Math.log(lunarFactor / dsoEnvKeyMoonFactor)) > 0.1)
     ) {
       dsoEnvKeyBortle = dsoBortle;
       dsoEnvKeySun = dsoSunAlt;
       dsoEnvKeyMoonLit = moonLit;
       dsoEnvKeyMoonAlt = moonAltDeg;
       dsoEnvKeyMoonPhase = moonPhase;
+      dsoEnvKeyMoonFactor = lunarFactor;
       dsoEnvIdx ^= 1;
       const nextEnv = dsoEnvs[dsoEnvIdx];
       nextEnv.sky.sunAltDeg = dsoSunAlt;
@@ -735,6 +740,7 @@ export function createSkyRenderer({
         const mObj = dsoEnvMoons[dsoEnvIdx];
         mObj.altDeg = moonAltDeg;
         mObj.phaseAngleDeg = moonPhase;
+        mObj.eclipseFactor = lunarFactor;
         nextEnv.moon = mObj;
       } else {
         nextEnv.moon = null;
@@ -868,7 +874,56 @@ export function createSkyRenderer({
   let frames = 0;
   let milkyAt = null;
 
+  // Shaders link in the background, where the browser can, so a first visit never freezes.
+  let linked = false;
+  let linking = false;
+  function withTarget(compile) {
+    const previous = renderer.getRenderTarget();
+    renderer.setRenderTarget(post.target); // the program depends on what it draws into
+    const ready = compile();
+    renderer.setRenderTarget(previous);
+    return ready;
+  }
+  function linkScene() {
+    if (linking) return;
+    linking = true;
+    const done = () => { linked = true; };
+    setTimeout(done, COMPILE_TIMEOUT_MS);
+    withTarget(() => renderer.compileAsync(scene, camera)).then(done, done);
+  }
+  // Adds objects that arrive later, once their shaders are ready.
+  function addLinked(objects, onAdded) {
+    const add = () => {
+      eqjGroup.add(...objects);
+      onAdded?.();
+    };
+    if (motion?.frozen) {
+      add();
+      return;
+    }
+    const group = new THREE.Group();
+    group.children = objects; // compile() only traverses, so the objects keep their parent
+    withTarget(() => renderer.compileAsync(group, camera, scene)).then(add, add);
+  }
+
+  // The planets' shader takes seconds on a first visit: the sky does not wait for it.
+  let discsAsked = false;
+  function askDiscs() {
+    if (discsAsked) return;
+    discsAsked = true;
+    // Asks for a frame: with the clock paused, none would come by itself.
+    addLinked([planets.discs], () => {
+      planets.showDiscs();
+      dirty = true;
+    });
+  }
+
   function render(timestampMs) {
+    askDiscs();
+    if (!linked && !motion?.frozen) {
+      linkScene();
+      return;
+    }
     const nowMs = timestampMs ?? lastFrameMs ?? 0;
     const dtMs = lastFrameMs === null ? 0 : Math.min(200, Math.max(0, nowMs - lastFrameMs));
     lastFrameMs = nowMs;
@@ -963,7 +1018,7 @@ export function createSkyRenderer({
       if (smallBodyView || !smallBodies) return;
       smallBodyData = smallBodies;
       smallBodyView = createSmallBodiesRenderer(smallBodies, { maxPointSize });
-      eqjGroup.add(...smallBodyView.objects);
+      addLinked(smallBodyView.objects);
       smallBodyView.setPixelRatio(pixelRatio);
       smallBodyView.setLimits(limit, limitInput.fovLimit);
       smallBodyView.setSky({ skyNl: dsoSkyNl, twilight: dsoTwilight, air: settings.atmosphere });
@@ -991,14 +1046,14 @@ export function createSkyRenderer({
       boundaries.setView(width, height, pixelRatio);
       boundaries.setNightFade(nightFade);
       boundaries.object.material.visible = settings.boundaries && showAnnotations;
-      eqjGroup.add(boundaries.object);
+      addLinked([boundaries.object]);
     },
 
     addDeepSky(objectsList) {
       if (deepSky || !Array.isArray(objectsList)) return;
       dsoObjById = new Map(objectsList.map((o) => [o.id, o]));
       deepSky = createDeepSky(objectsList, { maxPointSize });
-      eqjGroup.add(...deepSky.objects);
+      addLinked(deepSky.objects);
       deepSky.setPixelRatio(pixelRatio);
       deepSky.setSky({
         skyNl: dsoSkyNl,
@@ -1027,6 +1082,8 @@ export function createSkyRenderer({
       }
       timeRate = rate;
     },
+
+    loadMoonMap: () => moon.loadMap(),
 
     addTier(tier) {
       eqjGroup.add(stars.addTier(tier));

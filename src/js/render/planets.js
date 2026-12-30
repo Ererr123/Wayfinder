@@ -104,6 +104,7 @@ const discVertexShader = /* glsl */ `
 
 const discFragmentShader = /* glsl */ `
   uniform float uExtinction;
+  uniform int uOctaves; // 4
 
   varying vec2 vLocal;
   varying vec3 vWorld;
@@ -152,35 +153,43 @@ const discFragmentShader = /* glsl */ `
     return fract((p3.x + p3.y) * p3.z);
   }
 
+  // hash31 for four points at once.
+  vec4 hash34(vec4 x, vec4 y, vec4 z) {
+    x = fract(x * 0.1031);
+    y = fract(y * 0.1031);
+    z = fract(z * 0.1031);
+    vec4 d = x * (z + 31.32) + y * (y + 31.32) + z * (x + 31.32);
+    x += d;
+    y += d;
+    z += d;
+    return fract((x + y) * z);
+  }
+
   // Smooth trilinear 3D value noise on body-fixed coordinates -> [0, 1].
   float noise3(vec3 p) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     vec3 u = f * f * (3.0 - 2.0 * f);
-    float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
-    float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-    float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-    float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-    float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-    float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-    float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-    float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
-    return mix(
-      mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
-      mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
-      u.z
-    );
+    // The corners (0,0), (1,0), (0,1), (1,1) in x and y, at both ends in z.
+    vec4 cx = i.x + vec4(0.0, 1.0, 0.0, 1.0);
+    vec4 cy = i.y + vec4(0.0, 0.0, 1.0, 1.0);
+    vec4 n = mix(hash34(cx, cy, vec4(i.z)), hash34(cx, cy, vec4(i.z + 1.0)), u.z);
+    vec2 m = mix(n.xz, n.yw, u.x);
+    return mix(m.x, m.y, u.y);
   }
 
   // Normalized 4-octave seamless 3D fBM -> [0, 1], centered near 0.5.
+  // The loop's end is a uniform so that it cannot be unrolled: written out at every call, the
+  // octaves took Direct3D's compiler almost six seconds.
   float fbm3(vec3 p) {
-    float v = 0.52 * noise3(p);
-    p = p * 2.07 + vec3(11.3, 5.7, 19.1);
-    v += 0.28 * noise3(p);
-    p = p * 2.03 + vec3(3.1, 23.9, 7.3);
-    v += 0.14 * noise3(p);
-    p = p * 2.11 + vec3(17.7, 2.9, 13.5);
-    v += 0.06 * noise3(p);
+    float v = 0.0;
+    float weight = 0.52;
+    for (int octave = 0; octave < uOctaves; octave++) {
+      v += weight * noise3(p);
+      if (octave == 0) { p = p * 2.07 + vec3(11.3, 5.7, 19.1); weight = 0.28; }
+      else if (octave == 1) { p = p * 2.03 + vec3(3.1, 23.9, 7.3); weight = 0.14; }
+      else { p = p * 2.11 + vec3(17.7, 2.9, 13.5); weight = 0.06; }
+    }
     return v;
   }
 
@@ -706,7 +715,7 @@ export function createPlanets(maxPointSize) {
   instGeom.setAttribute('aOccluder', occAttr);
   instGeom.instanceCount = COUNT;
 
-  const discUniforms = { uExtinction: { value: 1 } };
+  const discUniforms = { uOctaves: { value: 4 }, uExtinction: { value: 1 } };
   const discMaterial = new THREE.ShaderMaterial({
     ...OVERLAY,
     side: THREE.BackSide, // east × north = +pos points away from the observer at the origin
@@ -727,6 +736,9 @@ export function createPlanets(maxPointSize) {
   const eastTmp = new Float64Array(3);
   const northTmp = new Float64Array(3);
 
+  // Until its long shader is linked, a planet stays a point at every size.
+  let discsReady = false;
+
   return {
     points,
     discs,
@@ -735,6 +747,7 @@ export function createPlanets(maxPointSize) {
     indexById,
     drawnPos,
     drawnAngR,
+    showDiscs() { discsReady = true; },
     setPixelRatio(r) { ptUniforms.uPixelRatio.value = r; },
     setMoon(dir, chord) {
       ptUniforms.uMoonDir.value.set(dir[0], dir[1], dir[2]);
@@ -757,7 +770,28 @@ export function createPlanets(maxPointSize) {
         const i3 = i * 3;
         const i4 = i * 4;
 
-        if (!b || b.distAu <= 0 || b.hidden) {
+        const dp = drawnPos[i];
+        const placed = b && b.distAu > 0;
+        if (placed) {
+          // Compute drawn EQJ unit direction (enlarge Galilean offsets from Jupiter when active).
+          if (enlargeActive && b.parent === 'jupiter' && jupiter && jupiter.distAu > 0) {
+            const jx = jupiter.pos[0], jy = jupiter.pos[1], jz = jupiter.pos[2];
+            let x = jx + (b.pos[0] - jx) * ENLARGE_FACTOR;
+            let y = jy + (b.pos[1] - jy) * ENLARGE_FACTOR;
+            let z = jz + (b.pos[2] - jz) * ENLARGE_FACTOR;
+            const n = Math.hypot(x, y, z) || 1;
+            dp[0] = x / n;
+            dp[1] = y / n;
+            dp[2] = z / n;
+          } else {
+            dp[0] = b.pos[0];
+            dp[1] = b.pos[1];
+            dp[2] = b.pos[2];
+          }
+        }
+
+        // Placed first: the ring around a chosen moon still marks it while it cannot be seen.
+        if (!placed || b.hidden || b.eclipsed) {
           ptMag[i] = 99;
           ptFade[i] = 0;
           aFlags[i4 + 1] = 0;
@@ -768,28 +802,11 @@ export function createPlanets(maxPointSize) {
           continue;
         }
 
-        // Compute drawn EQJ unit direction (enlarge Galilean offsets from Jupiter when active).
-        const dp = drawnPos[i];
-        if (enlargeActive && b.parent === 'jupiter' && jupiter && jupiter.distAu > 0) {
-          const jx = jupiter.pos[0], jy = jupiter.pos[1], jz = jupiter.pos[2];
-          let x = jx + (b.pos[0] - jx) * ENLARGE_FACTOR;
-          let y = jy + (b.pos[1] - jy) * ENLARGE_FACTOR;
-          let z = jz + (b.pos[2] - jz) * ENLARGE_FACTOR;
-          const n = Math.hypot(x, y, z) || 1;
-          dp[0] = x / n;
-          dp[1] = y / n;
-          dp[2] = z / n;
-        } else {
-          dp[0] = b.pos[0];
-          dp[1] = b.pos[1];
-          dp[2] = b.pos[2];
-        }
-
         const angR = Math.min(b.angRadius * scale, 0.25);
         drawnAngR[i] = angR;
         const tanR = Math.tan(angR);
         const radiusPx = tanR * halfHeightTan;
-        const w = smoothstep(0.75, 2.0, radiusPx);
+        const w = discsReady ? smoothstep(0.75, 2.0, radiusPx) : 0;
         const ptW = 1 - w;
         radiusPxArr[i] = radiusPx;
         pointWeightArr[i] = ptW;
@@ -868,7 +885,8 @@ export function createPlanets(maxPointSize) {
     },
     drawnPosition(id, out) {
       const i = indexById.get(id);
-      if (i === undefined || drawnAngR[i] <= 0) return false;
+      // All zero until the body has been placed once. A moon that is not drawn still has a place.
+      if (i === undefined || !drawnPos[i].some(Boolean)) return false;
       const dp = drawnPos[i];
       out[0] = dp[0];
       out[1] = dp[1];

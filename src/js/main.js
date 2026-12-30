@@ -180,6 +180,7 @@ async function init() {
   }
 
   let frames = 0;
+  let moonMapReady = null;
   let boundariesPromise = null;
   let boundariesLoaded = false;
   function maybeLoadBoundaries() {
@@ -190,8 +191,9 @@ async function init() {
         return r.json();
       })
       .then((data) => {
-        boundariesLoaded = true;
+        // Set last: a malformed file throws here and must stay open to another try.
         view.addBoundaries(data.edges);
+        boundariesLoaded = true;
       })
       .catch((err) => {
         console.warn(err);
@@ -340,13 +342,14 @@ async function init() {
       frames++;
       if (frames === 1) {
         firstFrameMs = performance.now();
+        moonMapReady = view.loadMoonMap();
         maybeLoadBoundaries();
         startDeepSkyLoad();
         startExoplanetLoad();
         startMoonsLoad();
         startInspect3dPreload();
       } else if (url.test) {
-        const waits = [];
+        const waits = [moonMapReady];
         if (boundariesPromise) waits.push(boundariesPromise);
         if (dsoReady) waits.push(dsoReady);
         if (exoReady) waits.push(exoReady);
