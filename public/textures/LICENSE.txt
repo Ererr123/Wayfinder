@@ -1,0 +1,6 @@
+Solar System Equirectangular Texture Pack (2K)
+Source: Solar System Scope — https://www.solarsystemscope.com/textures/
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Derived from NASA/JPL-Caltech/USGS public-domain planetary imagery.
+Reproduce: python scripts/data/fetch_textures.py

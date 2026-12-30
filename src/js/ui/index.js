@@ -262,10 +262,28 @@ export function initUi(ctx) {
   // ── 3D Object Inspection ("Orbit") mode ───────────────────────────────────
   let autoEnterBlockedKey = null;
   let lastCamFov = view.camera.getView(view0).fov;
+  const inspectHistory = [];
+
+  // Keep camera zoom smoothly converging on the selected object whenever it is on screen!
+  const zoomAnchorVec = [0, 0, 0];
+  const zoomAnchorAzAlt = [0, 0];
+  const zoomAnchorScreen = { x: 0, y: 0, onScreen: false };
+  const zoomAnchorOut = { az: 0, alt: 0, onScreen: false };
+  view.camera.setZoomAnchor?.(() => {
+    const sel = store.get().selection;
+    if (!sel || !objects.position(sel, zoomAnchorVec)) return null;
+    horizontal(zoomAnchorVec, zoomAnchorAzAlt);
+    if (zoomAnchorAzAlt[1] < -2) return null;
+    view.project(zoomAnchorAzAlt[0], zoomAnchorAzAlt[1], zoomAnchorScreen);
+    zoomAnchorOut.az = zoomAnchorAzAlt[0];
+    zoomAnchorOut.alt = zoomAnchorAzAlt[1];
+    zoomAnchorOut.onScreen = zoomAnchorScreen.onScreen;
+    return zoomAnchorOut;
+  });
 
   const inspectHud = createInspectHud({
     root,
-    onExit: () => exitInspect3d(),
+    onExit: () => popInspect3d(),
     onReset: () => view.resetInspect3d?.(),
     onToggleRotate: () => {
       const next = !view.isInspect3dRotating?.();
@@ -276,26 +294,48 @@ export function initUi(ctx) {
       if (v?.model) view.switchInspect3dModel?.(v.model);
     },
     onClearFocus: () => view.clearInspect3dFocus?.(),
+    onOpenNeighborStar: (starIndex) => {
+      const curParams = inspectHistory.length ? null : view.isInspect3dOpen?.();
+      const prevTitle = document.getElementById('inspect-title')?.textContent?.trim() || null;
+      const curSel = store.get().selection;
+      if (curSel && (curParams || inspectHistory.length >= 0)) {
+        inspectHistory.push({ selection: curSel, title: prevTitle });
+      }
+      enterInspect3d({ kind: 'star', id: starIndex }, true);
+    },
   });
   view.setInspect3dFocusCallback?.((info) => inspectHud.showFocusInfo(info));
+  view.setInspect3dLabelsCallback?.((items) => inspectHud.updateLabels(items));
 
-  function enterInspect3d(selection) {
+  function enterInspect3d(selection, fromHistory = false) {
     if (!selection || !view.openInspect3d) return false;
     const dsoEntry = selection.kind === 'dso' ? dsoSource?.entry?.(selection.id) ?? null : null;
     const exoticEntry = selection.kind === 'exotic' ? exoticSource?.entry?.(selection.id) ?? null : null;
     const exoHost = selection.kind === 'exosystem' ? exoplanetSource?.entry?.(selection.id) ?? null : null;
     const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry, exoHost });
     if (!params) return false;
+    if (!fromHistory) inspectHistory.length = 0;
     overlays.close();
     if (!view.openInspect3d(params)) return false;
     page.toggleAttribute('data-inspect', true);
-    inspectHud.show(params, view.isInspect3dRotating?.() ?? true);
+    const backLabel = inspectHistory.length ? inspectHistory[inspectHistory.length - 1].title : null;
+    inspectHud.show(params, view.isInspect3dRotating?.() ?? true, backLabel);
     autoEnterBlockedKey = `${selection.kind}:${selection.id}`;
     return true;
   }
 
+  function popInspect3d() {
+    if (inspectHistory.length > 0) {
+      const prev = inspectHistory.pop();
+      enterInspect3d(prev.selection, true);
+      return true;
+    }
+    return exitInspect3d();
+  }
+
   function exitInspect3d() {
     if (!view.isInspect3dOpen?.()) return false;
+    inspectHistory.length = 0;
     view.closeInspect3d?.();
     inspectHud.hide();
     page.toggleAttribute('data-inspect', false);
@@ -319,12 +359,21 @@ export function initUi(ctx) {
     const framing = objects.get(sel.kind)?.framingFov?.(sel.id);
     const threshold = autoEnterFovFor(sel, framing);
     if (threshold === null) return;
-    // Clear exit cooldown once the user zooms back out above the threshold.
     if (curFov > threshold * 1.4 && autoEnterBlockedKey === key) {
       autoEnterBlockedKey = null;
     }
     if (zoomingIn && curFov <= threshold && autoEnterBlockedKey !== key && !overlays.isModal() && !zen()) {
-      enterInspect3d(sel);
+      // Only auto-enter when the selected object is actually inside the center cone of the viewport!
+      if (objects.position(sel, zoomAnchorVec)) {
+        horizontal(zoomAnchorVec, zoomAnchorAzAlt);
+        view.project(zoomAnchorAzAlt[0], zoomAnchorAzAlt[1], zoomAnchorScreen);
+        const cx = (window.innerWidth || 1) * 0.5;
+        const cy = (window.innerHeight || 1) * 0.5;
+        const distPx = Math.hypot(zoomAnchorScreen.x - cx, zoomAnchorScreen.y - cy);
+        if (zoomAnchorScreen.onScreen && distPx <= 0.34 * Math.min(cx, cy)) {
+          enterInspect3d(sel);
+        }
+      }
     }
   }
 

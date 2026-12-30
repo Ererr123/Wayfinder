@@ -200,3 +200,27 @@ test('a sideways wheel event does not cancel a slew', () => {
   run(144, 700);
   near(view().az, 90);
 });
+
+test('scrolling in while an object is selected converges onto it instead of stray cursor', () => {
+  const { camCtl, send, run, view } = setup();
+  camCtl.setView({ az: 180, alt: 25, fov: 60 });
+  camCtl.setZoomAnchor(() => ({ az: 192, alt: 31, onScreen: true }));
+  // Scroll near the opposite corner — camera must pull toward selected object (192, 31)
+  send('wheel', 120, 480, 0, 1, { deltaY: -400, deltaMode: 0 });
+  run(0, 900);
+  assert.ok(view().fov < 45);
+  assert.ok(Math.abs(view().az - 192) < Math.abs(180 - 192), `az ${view().az} did not converge toward 192`);
+  assert.ok(Math.abs(view().alt - 31) < Math.abs(25 - 31), `alt ${view().alt} did not converge toward 31`);
+});
+
+test('scrolling mid-slew keeps flying to the target while zooming', () => {
+  const { camCtl, send, run, view } = setup();
+  camCtl.setView({ az: 100, alt: 20, fov: 70 });
+  camCtl.slewTo(150, 35, { fov: 70 });
+  run(0, 128);
+  send('wheel', 200, 200, 130, 1, { deltaY: -300, deltaMode: 0 });
+  run(144, 800);
+  near(view().az, 150, 0.25);
+  near(view().alt, 35, 0.25);
+  assert.ok(view().fov < 60);
+});

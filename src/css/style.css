@@ -597,6 +597,41 @@ html[data-inspect] #ui > :not(#inspect-hud) { visibility: hidden; pointer-events
   color: var(--ink-muted);
   border-color: var(--line);
 }
+.inspect-open-star {
+  min-height: 28px;
+  min-width: 0;
+  padding: 0 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  border-color: var(--line-strong);
+}
+.inspect-labels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 3;
+}
+.inspect-star-label {
+  position: absolute;
+  transform: translate(8px, -50%);
+  font-size: 11px;
+  line-height: 1.1;
+  color: rgba(235, 240, 248, 0.90);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95);
+  white-space: nowrap;
+  letter-spacing: 0.01em;
+}
+.inspect-star-label.is-center {
+  color: #ffffff;
+  font-weight: 600;
+  font-size: 12px;
+}
+.inspect-star-label.is-ring {
+  color: rgba(168, 184, 206, 0.52);
+  font-size: 10px;
+  transform: translate(-50%, -50%);
+}
 .inspect-badge {
   font-size: 11px;
   margin-top: 8px;

@@ -70,6 +70,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   let fov = 70;
   let slew = null; // { az, alt, fov, dAz, dAlt, toFov, screenY, start }
   let followed = null; // () => { az, alt } | null
+  let zoomAnchorFn = null; // () => { az, alt, onScreen } | null (active selection when not yet followed)
   let aimY = 0.5; // screen height the followed object is held at, 0 = top
   let fovTarget = null; // set while a zoom is easing
   let anchorX = 0; // screen point the zoom holds still, -1..1
@@ -144,6 +145,10 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
       if (fn) followed = fn;
       else unfollow();
     },
+    // Provides the selected object's horizontal direction so zoom converges toward it at any FOV.
+    setZoomAnchor(fn) {
+      zoomAnchorFn = fn || null;
+    },
     get following() { return followed !== null; },
     setEnabled(on) {
       enabled = Boolean(on);
@@ -163,7 +168,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     },
     // Multiplies the field of view: below 1 zooms in.
     zoomBy(factor) {
-      if (factor > 0) zoomTo(factor, 0, 0);
+      if (factor > 0) zoomTo(factor, 0, 0, true);
     },
     isMoving: () => slew !== null || fovTarget !== null || vx !== 0 || vy !== 0 || (count() > 0 && moved),
     // Advances animation; the renderer calls it with the frame timestamp.
@@ -188,7 +193,16 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
       if (fovTarget !== null) {
         let next = fovTarget * (fov / fovTarget) ** Math.exp(-dt / ZOOM_TAU_MS);
         if (Math.abs(Math.log(next / fovTarget)) < 1e-3) next = fovTarget;
-        zoomAt(next, anchorX, anchorY);
+        // Gently center toward selected object while zooming in when it is selected and on screen.
+        const selAnchor = !followed && !slew && next < fov ? finite(zoomAnchorFn?.()) : null;
+        if (selAnchor && selAnchor.onScreen) {
+          const blend = clamp(1 - Math.exp(-dt / 120), 0.12, 0.45);
+          const dAz = wrap180(selAnchor.az - az);
+          const dAlt = selAnchor.alt - alt;
+          apply(az + dAz * blend, alt + dAlt * blend, next);
+        } else {
+          zoomAt(next, anchorX, anchorY);
+        }
         if (next === fovTarget) fovTarget = null;
       }
       if (vx !== 0 || vy !== 0) {
@@ -245,17 +259,30 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
       alt + hold * clamp(solved.alt - alt, -most, most), f);
   }
 
-  function zoomTo(factor, nx, ny) {
-    // A flight to a followed object goes on; only its field of view is now the user's.
-    if (followed && slew) slew.zoomed = true;
-    else slew = null;
+  function zoomTo(factor, nx, ny, fromButton = false) {
+    // Never kill an active slew on scroll: keep flying to the target while honoring the user's FOV!
+    if (slew) {
+      slew.zoomed = true;
+      if (followed) slew.zoomed = true;
+    }
     vx = vy = 0;
-    anchorX = nx;
-    anchorY = ny;
+    const selAnchor = !followed && factor < 1 ? finite(zoomAnchorFn?.()) : null;
+    if (selAnchor && selAnchor.onScreen && !fromButton) {
+      anchorX = 0;
+      anchorY = 0;
+    } else {
+      anchorX = nx;
+      anchorY = ny;
+    }
     const next = clamp((fovTarget ?? fov) * factor, FOV_MIN, FOV_MAX);
     if (still()) {
       fovTarget = null;
-      zoomAt(next, nx, ny);
+      if (selAnchor && selAnchor.onScreen && factor < 1) {
+        const k = clamp(1 - factor, 0.2, 0.75);
+        apply(az + wrap180(selAnchor.az - az) * k, alt + (selAnchor.alt - alt) * k, next);
+      } else {
+        zoomAt(next, anchorX, anchorY);
+      }
     } else fovTarget = next;
   }
 

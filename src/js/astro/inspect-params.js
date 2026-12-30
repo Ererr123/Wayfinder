@@ -2,6 +2,7 @@
 // small-body, and deep-sky entries. Zero external dependencies; never fabricates unknown facts.
 import { BODIES, SATURN_RINGS } from '../data/bodies.js';
 import { EXOTIC_TYPE_LABELS } from '../data/exotics.js';
+import { getClusterMembers, getStarNeighborhood } from '../data/neighborhood.js';
 import {
   SOLAR_SYSTEM_PLANETS, getPlanetMoons, hasRealMoons, lookupStarSystem,
 } from '../data/systems.js';
@@ -266,6 +267,8 @@ function buildStarParams(selection, catalog) {
   ];
 
   const sys = lookupStarSystem(star);
+  const nbr = distKnown ? getStarNeighborhood(selection.id, catalog) : null;
+  const spaceModel = nbr ? { type: 'neighborhood', mode: 'space', id: `star:${selection.id}`, ...nbr } : null;
   const starModel = {
     type: 'star',
     starId,
@@ -297,6 +300,7 @@ function buildStarParams(selection, catalog) {
       hostName: title,
       hostSubtitle: subtitle,
       hostFacts: facts,
+      hostTempK: tempK,
       starRgb: rgb,
       lumSolar: sys.exoHost?.lumSolar ?? lumSolar,
       planets: sys.exoplanets,
@@ -307,6 +311,11 @@ function buildStarParams(selection, catalog) {
       exoCount > 0 ? `${exoCount} confirmed planet${exoCount === 1 ? '' : 's'}` : null,
       compCount > 0 ? `${compCount} companion${compCount === 1 ? '' : 's'}` : null,
     ].filter(Boolean).join(' · ');
+    const views = [
+      { id: 'system', label: 'System', model: sysModel },
+      { id: 'globe', label: 'Star', model: starModel },
+      ...(spaceModel ? [{ id: 'space', label: 'Space', model: spaceModel }] : []),
+    ];
     return {
       kind: 'star',
       id: selection.id,
@@ -315,11 +324,26 @@ function buildStarParams(selection, catalog) {
       facts: sysFacts,
       scaleNote: `${countLabel} · Orbit distances log-scaled; sizes exaggerated`,
       defaultView: 'system',
-      views: [
-        { id: 'system', label: 'System', model: sysModel },
-        { id: 'globe', label: 'Star', model: starModel },
-      ],
+      views,
       model: sysModel,
+    };
+  }
+
+  if (spaceModel) {
+    return {
+      kind: 'star',
+      id: selection.id,
+      title,
+      subtitle,
+      facts,
+      scaleNote,
+      catalogNote: 'No confirmed exoplanets or companions in catalog.',
+      defaultView: 'globe',
+      views: [
+        { id: 'globe', label: 'Star', model: starModel },
+        { id: 'space', label: 'Space', model: spaceModel },
+      ],
+      model: starModel,
     };
   }
 
@@ -335,7 +359,49 @@ function buildStarParams(selection, catalog) {
   };
 }
 
-function buildBodyParams(selection, ephemeris) {
+function buildBodyParams(selection, ephemeris, catalog = null) {
+  if (selection.id === 'earth') {
+    const earthModel = {
+      type: 'body',
+      bodyId: 'earth',
+      kindIndex: 2,
+      eqKm: 6378.137,
+      polarRatio: 0.9966,
+      toSun: [0.65, 0.25, 0.72],
+      bodyToEqj: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+      hasRings: false,
+      ringTiltDeg: 23.44,
+      moons: [],
+      isMoon: false,
+      seed: hashSeed('body:earth'),
+    };
+    const moonsModel = {
+      type: 'system',
+      mode: 'planet-moons',
+      bodyId: 'earth',
+      hostName: 'Earth',
+      bodyModel: earthModel,
+      moons: getPlanetMoons('earth'),
+    };
+    return {
+      kind: 'body',
+      id: 'earth',
+      title: 'Earth',
+      subtitle: 'Terrestrial planet',
+      facts: [
+        { label: 'Diameter', value: '12,756 km' },
+        { label: 'Atmosphere', value: 'N₂ / O₂' },
+        { label: 'Moons', value: '1 (Moon)' },
+      ],
+      scaleNote: '2K CC BY 4.0 day map, night city lights, cloud deck & ocean glint',
+      defaultView: 'globe',
+      views: [
+        { id: 'globe', label: 'Globe', model: earthModel },
+        { id: 'moons', label: 'Moons', model: moonsModel },
+      ],
+      model: earthModel,
+    };
+  }
   const b = ephemeris?.byId?.(selection.id);
   if (!b) return null;
 
@@ -383,12 +449,15 @@ function buildBodyParams(selection, ephemeris) {
       hostName: 'Sun',
       hostSubtitle: 'G2V · Solar System',
       hostFacts: sunFacts,
+      hostTempK: SOLAR_TEMP_K,
       starRgb: [1.0, 0.90, 0.68],
       lumSolar: 1,
       planets: SOLAR_SYSTEM_PLANETS,
       companions: [],
       isSolarSystem: true,
     };
+    const sunNbr = catalog ? getStarNeighborhood('sun', catalog) : null;
+    const sunSpaceModel = sunNbr ? { type: 'neighborhood', mode: 'space', id: 'body:sun', ...sunNbr } : null;
     return {
       kind: 'body',
       id: 'sun',
@@ -400,6 +469,7 @@ function buildBodyParams(selection, ephemeris) {
       views: [
         { id: 'system', label: 'System', model: solarSysModel },
         { id: 'globe', label: 'Star', model: starModel },
+        ...(sunSpaceModel ? [{ id: 'space', label: 'Space', model: sunSpaceModel }] : []),
       ],
       model: solarSysModel,
     };
@@ -565,7 +635,7 @@ function buildSmallBodyParams(selection, smallBodies) {
   };
 }
 
-function buildDsoParams(selection, dsoEntry) {
+function buildDsoParams(selection, dsoEntry, catalog = null) {
   if (!dsoEntry) return null;
 
   const id = dsoEntry.id ?? selection.id;
@@ -598,6 +668,34 @@ function buildDsoParams(selection, dsoEntry) {
     { label: 'Angular size', value: sizeStr },
     { label: 'Distance', value: fmtDistanceLy(distPc) },
   ];
+
+  // For real open clusters (e.g., M45 Pleiades!), use ACTUAL named HYG catalog stars in 3D space!
+  const cluster = (dsoType === 'open' || dsoType === 'starcloud' || id === 'M45') && catalog
+    ? getClusterMembers(dsoEntry, catalog)
+    : null;
+  if (cluster && cluster.members.length >= 4) {
+    const clusterModel = {
+      type: 'neighborhood',
+      mode: 'cluster',
+      ...cluster,
+    };
+    const dsoFacts = [
+      ...facts,
+      { label: 'Catalog stars', value: String(cluster.members.length) },
+      ...(cluster.namedCount > 0 ? [{ label: 'Named stars', value: String(cluster.namedCount) }] : []),
+    ];
+    return {
+      kind: 'dso',
+      id,
+      title,
+      subtitle,
+      facts: dsoFacts,
+      scaleNote: cluster.isPleiades
+        ? 'Real HYG v4.2 Pleiades stars in 3D · Click any star to inspect'
+        : `Real HYG v4.2 cluster members (${cluster.members.length} stars) · Click to inspect`,
+      model: clusterModel,
+    };
+  }
 
   return {
     kind: 'dso',
@@ -705,6 +803,7 @@ function buildExoSystemParams(selection, exoHost) {
     hostName: exoHost.name,
     hostSubtitle: 'NASA Exoplanet Archive host star',
     hostFacts: facts,
+    hostTempK: tempK,
     starRgb: rgb,
     lumSolar: exoHost.lumSolar,
     planets: exoHost.planets,
@@ -746,11 +845,11 @@ export function buildInspectParams(selection, { catalog, ephemeris, smallBodies,
     case 'star':
       return buildStarParams(selection, catalog);
     case 'body':
-      return buildBodyParams(selection, ephemeris);
+      return buildBodyParams(selection, ephemeris, catalog);
     case 'smallbody':
       return buildSmallBodyParams(selection, smallBodies);
     case 'dso':
-      return buildDsoParams(selection, dsoEntry);
+      return buildDsoParams(selection, dsoEntry, catalog);
     case 'exotic':
       return buildExoticParams(selection, exoticEntry);
     case 'exosystem':

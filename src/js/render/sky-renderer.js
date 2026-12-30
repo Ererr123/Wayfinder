@@ -271,7 +271,7 @@ export function createSkyRenderer({
       onTap?.(x, y, Boolean(shiftKey));
     },
   });
-  const inspector3d = createInspector3d({ motion, moonTexture: moon.texture });
+  const inspector3d = createInspector3d({ motion, moonTexture: moon.texture, catalog });
 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
@@ -1088,6 +1088,7 @@ export function createSkyRenderer({
     },
     switchInspect3dModel: (model) => inspector3d.switchModel(model),
     setInspect3dFocusCallback: (fn) => inspector3d.setFocusCallback(fn),
+    setInspect3dLabelsCallback: (fn) => inspector3d.setLabelsCallback(fn),
     clearInspect3dFocus: () => inspector3d.clearFocus(),
     getInspect3dTargets: () => inspector3d.getPickTargets(),
     focusInspect3dTarget: (idx) => inspector3d.focusTargetByIndex(idx),

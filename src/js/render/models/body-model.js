@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { BODIES, SATURN_RINGS } from '../../data/bodies.js';
 import { HIGHLAND_ALBEDO, MARE_ALBEDO, MARIA, SMALL_FEATURES } from '../../data/moon-features.js';
 import { f } from '../glsl.js';
+import { BODY_TEXTURE_FILES, getTexture } from '../texture-cache.js';
 
 const RAD = Math.PI / 180;
 const TEX_W = 1024;
@@ -1106,7 +1107,182 @@ export function createBodyModel(params = {}) {
   geometries.push(globeGeom);
 
   let globeMat;
-  if (bodyId === 'moon') {
+  let cloudMesh = null;
+  const texFiles = BODY_TEXTURE_FILES[bodyId] ?? null;
+  if (texFiles?.map) {
+    const mapTex = getTexture(texFiles.map, { srgb: true, repeat: true });
+    const nightTex = texFiles.night ? getTexture(texFiles.night, { srgb: true, repeat: true }) : null;
+    const specTex = texFiles.specular ? getTexture(texFiles.specular, { srgb: false, repeat: true }) : null;
+    const hasRingShadow = hasRings ? 1.0 : 0.0;
+    const minnaert = def?.minnaert ?? (isMoon ? 0.72 : 0.88);
+    globeMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: mapTex },
+        uNight: { value: nightTex },
+        uHasNight: { value: nightTex ? 1.0 : 0.0 },
+        uSpec: { value: specTex },
+        uHasSpec: { value: specTex ? 1.0 : 0.0 },
+        uPolarRatio: { value: polarRatio },
+        uGlobeRotY: { value: 0 },
+        uToSunTilt: { value: toSunTilt.clone() },
+        uHasRings: { value: hasRingShadow },
+        uMinnaert: { value: minnaert },
+      },
+      vertexShader: /* glsl */ `
+        uniform float uPolarRatio;
+        uniform float uGlobeRotY;
+        uniform vec3 uToSunTilt;
+        varying vec2 vUv;
+        varying vec3 vPosTilt;
+        varying vec3 vNormalObj;
+        varying vec3 vViewDirObj;
+        varying vec3 vToSunObj;
+        vec3 rotY(vec3 v, float a) {
+          float c = cos(a); float s = sin(a);
+          return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z);
+        }
+        vec3 rotYInv(vec3 v, float a) {
+          float c = cos(a); float s = sin(a);
+          return vec3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
+        }
+        void main() {
+          vUv = uv;
+          vec3 p = position;
+          float invP = 1.0 / max(uPolarRatio, 0.2);
+          vNormalObj = normalize(vec3(p.x, p.y * invP, p.z));
+          vPosTilt = rotY(vec3(p.x, p.y * uPolarRatio, p.z), uGlobeRotY);
+          vec4 wp = modelMatrix * vec4(p, 1.0);
+          vec3 vw = cameraPosition - wp.xyz;
+          vec3 c0 = normalize(modelMatrix[0].xyz);
+          vec3 c1 = normalize(modelMatrix[1].xyz);
+          vec3 c2 = normalize(modelMatrix[2].xyz);
+          vViewDirObj = vec3(dot(c0, vw), dot(c1, vw), dot(c2, vw));
+          vToSunObj = rotYInv(uToSunTilt, uGlobeRotY);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        uniform sampler2D uNight;
+        uniform float uHasNight;
+        uniform sampler2D uSpec;
+        uniform float uHasSpec;
+        uniform float uHasRings;
+        uniform vec3 uToSunTilt;
+        uniform float uMinnaert;
+        varying vec2 vUv;
+        varying vec3 vPosTilt;
+        varying vec3 vNormalObj;
+        varying vec3 vViewDirObj;
+        varying vec3 vToSunObj;
+        ${RING_ZONE_GLSL}
+        void main() {
+          vec3 N = normalize(vNormalObj);
+          vec3 V = normalize(vViewDirObj);
+          vec3 L = normalize(vToSunObj);
+          vec3 albedo = texture2D(uMap, vUv).rgb;
+          float mu0Raw = dot(N, L);
+          float mu0 = max(0.0, mu0Raw);
+          float mu = max(0.02, dot(N, V));
+          float k = clamp(uMinnaert, 0.55, 1.0);
+          float shade = mu0 > 1e-5 ? clamp(pow(mu0, k) * pow(mu, k - 1.0), 0.0, 1.35) : 0.0;
+
+          // Subtle micro-contrast relief bump derived from luminance screen gradient
+          if (mu0Raw > -0.05 && mu0Raw < 0.85 && uHasNight < 0.5) {
+            float lum = dot(albedo, vec3(0.299, 0.587, 0.114));
+            float gx = dFdx(lum);
+            float gy = dFdy(lum);
+            float relief = clamp((gx + gy) * 1.4, -0.18, 0.18) * (1.0 - smoothstep(0.08, 0.65, mu0Raw));
+            shade = max(0.0, shade + relief * 0.65);
+          }
+
+          // Saturn ring shadow across the globe
+          if (uHasRings > 0.5 && abs(uToSunTilt.y) > 1e-4) {
+            float tS = -vPosTilt.y / uToSunTilt.y;
+            if (tS > 0.0) {
+              vec3 pHit = vPosTilt + tS * uToSunTilt;
+              float rrS = length(pHit.xz);
+              float rOp = ringZone(rrS, 0.015).x;
+              shade *= (1.0 - 0.80 * rOp);
+            }
+          }
+
+          vec3 ambient = vec3(0.045) * vec3(0.88, 0.93, 1.08);
+          vec3 col = albedo * (vec3(shade * 1.15) + ambient);
+
+          // Earth specular ocean sun glint
+          if (uHasSpec > 0.5 && mu0 > 0.0) {
+            float ocean = texture2D(uSpec, vUv).r;
+            vec3 H = normalize(L + V);
+            float spec = pow(max(0.0, dot(N, H)), 42.0) * ocean * mu0 * 0.62;
+            col += vec3(0.96, 0.97, 1.0) * spec;
+          }
+
+          // Earth night-side city lights
+          if (uHasNight > 0.5) {
+            float dark = 1.0 - smoothstep(-0.18, 0.16, mu0Raw);
+            col += texture2D(uNight, vUv).rgb * vec3(1.18, 0.88, 0.52) * dark * 0.95;
+          }
+
+          gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.55)), 1.0);
+        }
+      `,
+      side: THREE.FrontSide,
+      depthWrite: true,
+    });
+
+    if (texFiles.clouds) {
+      const cloudTex = getTexture(texFiles.clouds, { srgb: true, repeat: true });
+      const cloudGeom = new THREE.SphereGeometry(1.016, 64, 48);
+      geometries.push(cloudGeom);
+      const cloudMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uClouds: { value: cloudTex },
+          uToSunTilt: { value: toSunTilt.clone() },
+          uRotY: { value: 0 },
+        },
+        vertexShader: /* glsl */ `
+          uniform float uRotY;
+          uniform vec3 uToSunTilt;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vL;
+          vec3 rotYInv(vec3 v, float a) {
+            float c = cos(a); float s = sin(a);
+            return vec3(c * v.x - s * v.z, v.y, s * v.x + c * v.z);
+          }
+          void main() {
+            vUv = uv;
+            vN = normalize(normal);
+            vL = rotYInv(uToSunTilt, uRotY);
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uClouds;
+          varying vec2 vUv;
+          varying vec3 vN;
+          varying vec3 vL;
+          void main() {
+            float cov = texture2D(uClouds, vUv).r;
+            float diff = smoothstep(-0.18, 0.45, dot(normalize(vN), normalize(vL)));
+            float a = cov * (0.10 + 0.85 * diff) * ${bodyId === 'venus' ? '0.88' : '0.68'};
+            if (a <= 0.008) discard;
+            vec3 tint = ${bodyId === 'venus' ? 'vec3(0.98, 0.90, 0.72)' : 'vec3(1.0, 1.0, 1.0)'};
+            gl_FragColor = vec4(tint * (0.15 + 0.95 * diff), a);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+      });
+      materials.push(cloudMat);
+      cloudMesh = new THREE.Mesh(cloudGeom, cloudMat);
+      cloudMesh.name = 'body-clouds';
+      cloudMesh.scale.set(1, polarRatio, 1);
+      cloudMesh.renderOrder = 1;
+      tiltGroup.add(cloudMesh);
+    }
+  } else if (bodyId === 'moon') {
     let moonTex = params.moonTexture || null;
     if (!moonTex) {
       if (!cachedMoonTexture) cachedMoonTexture = bakeMoonTexture();
@@ -1283,6 +1459,11 @@ export function createBodyModel(params = {}) {
       globeRotY += rotRate * dt;
       globeMesh.rotation.y = globeRotY;
       globeMat.uniforms.uGlobeRotY.value = globeRotY;
+      if (cloudMesh) {
+        const cr = globeRotY * 1.18;
+        cloudMesh.rotation.y = cr;
+        cloudMesh.material.uniforms.uRotY.value = cr;
+      }
       if (globeMat.uniforms.uTime) {
         globeMat.uniforms.uTime.value += dt;
       }

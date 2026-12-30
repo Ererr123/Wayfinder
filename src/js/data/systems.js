@@ -287,6 +287,41 @@ export const FAMOUS_BINARIES = Object.freeze([
       },
     ],
   },
+  {
+    id: 'rigel',
+    name: 'Rigel',
+    hips: [24436],
+    names: ['rigel'],
+    source: 'WDS / Tokovinin (2018)',
+    companions: [
+      {
+        name: 'Rigel B',
+        type: 'star',
+        spect: 'B9V',
+        tempK: 11000,
+        massSolar: 3.84,
+        radSolar: 2.9,
+        smaAu: 2200,
+        ecc: 0.15,
+        periodDays: 25000 * 365.25,
+        rgb: [0.68, 0.84, 1.0],
+        wideNote: 'Real spectroscopic binary companion pair (Rigel Ba/Bb; separation compressed)',
+      },
+      {
+        name: 'Rigel C',
+        type: 'star',
+        spect: 'B9V',
+        tempK: 10800,
+        massSolar: 2.9,
+        radSolar: 2.4,
+        smaAu: 2230,
+        ecc: 0.15,
+        periodDays: 25000 * 365.25,
+        rgb: [0.70, 0.86, 1.0],
+        wideNote: 'Third member of Rigel\'s hierarchical quadruple system',
+      },
+    ],
+  },
 ]);
 
 const BINARIES_BY_HIP = new Map();

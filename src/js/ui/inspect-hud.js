@@ -25,7 +25,7 @@ function normalizeFacts(facts) {
   return rows;
 }
 
-export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus } = {}) {
+export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar } = {}) {
   const exitBtn = el('button', {
     type: 'button',
     id: 'inspect-exit',
@@ -59,14 +59,32 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
   const catalogNote = el('p', { id: 'inspect-note', class: 'inspect-note' });
   catalogNote.hidden = true;
 
+  const openStarBtn = el('button', {
+    type: 'button',
+    id: 'inspect-open-star',
+    class: 'inspect-open-star',
+    onclick: () => {
+      if (focusedInfo?.canOpenStar && Number.isInteger(focusedInfo.starIndex)) {
+        onOpenNeighborStar?.(focusedInfo.starIndex);
+      }
+    },
+  }, 'Inspect star in 3D →');
+  openStarBtn.hidden = true;
+
   const badge = el('p', { id: 'inspect-badge', class: 'muted inspect-badge' }, BADGE_TEXT);
 
   const card = el('aside', {
     id: 'inspect-card',
     class: 'surface inspect-card',
     'aria-label': 'Object parameters',
-  }, focusBackBtn, title, subtitle, factsList, scaleNote, catalogNote, badge);
+  }, focusBackBtn, title, subtitle, factsList, openStarBtn, scaleNote, catalogNote, badge);
   card.style.pointerEvents = 'auto';
+
+  const labelsLayer = el('div', {
+    id: 'inspect-labels',
+    class: 'inspect-labels',
+    'aria-hidden': 'true',
+  });
 
   const modeToggle = el('div', {
     id: 'inspect-mode-toggle',
@@ -108,7 +126,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     class: 'inspect-hud',
     role: 'region',
     'aria-label': '3D object inspection',
-  }, exitBtn, modeToggle, card, controls);
+  }, labelsLayer, exitBtn, modeToggle, card, controls);
   Object.assign(element.style, {
     position: 'fixed',
     inset: '0',
@@ -123,9 +141,13 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
   let rotating = true;
   let baseParams = null;
   let activeViewId = null;
+  let focusedInfo = null;
+  let labelNodes = [];
 
   function applyCardContent(safe, isFocused = false) {
+    focusedInfo = isFocused ? safe : null;
     focusBackBtn.hidden = !isFocused;
+    openStarBtn.hidden = !(isFocused && safe?.canOpenStar && Number.isInteger(safe?.starIndex));
     const nameText = normalizeText(safe.title) || normalizeText(safe.name);
     setText(title, nameText);
 
@@ -192,12 +214,64 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     rotateBtn.setAttribute('aria-pressed', String(rotating));
   }
 
-  function show(params, isAutoRotating) {
+  function updateLabels(items) {
+    if (!Array.isArray(items) || !items.length || element.hidden) {
+      if (labelNodes.length) {
+        labelsLayer.replaceChildren();
+        labelNodes = [];
+      }
+      return;
+    }
+    // Simple greedy screen-space collision avoidance sorted by priority
+    const sorted = items.slice().sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
+    const placed = [];
+    const kept = [];
+    for (const item of sorted) {
+      if (!item.text) continue;
+      const w = Math.max(28, item.text.length * 6.4 + 10);
+      const h = 15;
+      const x0 = item.isRing ? item.x - w * 0.5 : item.x + 6;
+      const y0 = item.y - h * 0.5;
+      let hit = false;
+      for (const b of placed) {
+        if (x0 < b.x1 && x0 + w > b.x0 && y0 < b.y1 && y0 + h > b.y0) {
+          hit = true;
+          break;
+        }
+      }
+      if (hit && !item.isCenter) continue;
+      placed.push({ x0, y0, x1: x0 + w, y1: y0 + h });
+      kept.push(item);
+      if (kept.length >= 26) break;
+    }
+    while (labelNodes.length < kept.length) {
+      const node = el('span', { class: 'inspect-star-label' });
+      labelNodes.push(node);
+      labelsLayer.append(node);
+    }
+    for (let i = 0; i < labelNodes.length; i++) {
+      const node = labelNodes[i];
+      if (i >= kept.length) {
+        node.style.display = 'none';
+        continue;
+      }
+      const item = kept[i];
+      node.style.display = '';
+      node.style.left = `${Math.round(item.x)}px`;
+      node.style.top = `${Math.round(item.y)}px`;
+      node.className = `inspect-star-label${item.isCenter ? ' is-center' : ''}${item.isRing ? ' is-ring' : ''}`;
+      setText(node, item.text);
+    }
+  }
+
+  function show(params, isAutoRotating, backLabel = null) {
     baseParams = params && typeof params === 'object' ? params : {};
     activeViewId = baseParams.defaultView ?? baseParams.views?.[0]?.id ?? null;
+    setText(exitBtn, backLabel ? `← Back to ${backLabel}` : '← Back to sky');
     applyCardContent(baseParams, false);
     renderModeToggle(baseParams.views, activeViewId);
     setRotating(isAutoRotating === undefined ? rotating : isAutoRotating);
+    updateLabels(null);
     element.hidden = false;
   }
 
@@ -214,8 +288,11 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     element.hidden = true;
     modeToggle.hidden = true;
     focusBackBtn.hidden = true;
+    openStarBtn.hidden = true;
+    updateLabels(null);
     baseParams = null;
     activeViewId = null;
+    focusedInfo = null;
   }
 
   function isVisible() {
@@ -226,6 +303,7 @@ export function createInspectHud({ root, onExit, onReset, onToggleRotate, onSwit
     element,
     show,
     showFocusInfo,
+    updateLabels,
     hide,
     setRotating,
     isVisible,

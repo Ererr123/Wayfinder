@@ -1,9 +1,11 @@
 // Dedicated lazy 3D object inspection ("Orbit") scene rendered into the existing HDR post target.
 // Zero GPU/CPU overhead while closed; full geometry/material/texture disposal on exit or switch.
 import * as THREE from 'three';
+import { getRealBackdropStars } from '../data/neighborhood.js';
 import { createBodyModel } from './models/body-model.js';
 import { createDsoModel } from './models/dso-model.js';
 import { createExoticModel } from './models/exotic-model.js';
+import { createNeighborhoodModel } from './models/neighborhood-model.js';
 import { createSmallBodyModel } from './models/small-body-model.js';
 import { createStarModel } from './models/star-model.js';
 import { createSystemModel } from './models/system-model.js';
@@ -23,27 +25,45 @@ function seededRand(seed) {
   };
 }
 
-// Subtle distant background starfield so orbiting feels anchored in space without distracting.
-function createBackdropStars() {
-  const rand = seededRand(0.314159);
-  const pos = new Float32Array(STARFIELD_COUNT * 3);
-  const col = new Float32Array(STARFIELD_COUNT * 3);
-  const alpha = new Float32Array(STARFIELD_COUNT);
+// Real bright HYG catalog sky sphere backdrop (replaces fake random dots).
+function createBackdropStars(catalog) {
+  const real = catalog ? getRealBackdropStars(catalog, 3200) : null;
+  let count;
+  let pos;
+  let col;
+  let alpha;
 
-  for (let i = 0; i < STARFIELD_COUNT; i++) {
-    const u = rand() * 2 - 1;
-    const phi = rand() * Math.PI * 2;
-    const s = Math.sqrt(Math.max(0, 1 - u * u));
-    pos[i * 3] = STARFIELD_RADIUS * s * Math.cos(phi);
-    pos[i * 3 + 1] = STARFIELD_RADIUS * u;
-    pos[i * 3 + 2] = STARFIELD_RADIUS * s * Math.sin(phi);
-
-    const tint = rand();
-    const bright = 0.08 + 0.34 * rand() ** 3.2;
-    alpha[i] = bright;
-    col[i * 3] = tint < 0.25 ? 0.85 : (tint > 0.78 ? 1.08 : 0.96);
-    col[i * 3 + 1] = tint < 0.25 ? 0.92 : (tint > 0.78 ? 0.96 : 0.98);
-    col[i * 3 + 2] = tint < 0.25 ? 1.12 : (tint > 0.78 ? 0.82 : 1.02);
+  if (real && real.count > 100) {
+    count = real.count;
+    pos = new Float32Array(count * 3);
+    col = real.col;
+    alpha = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      pos[i * 3] = real.pos[i * 3] * STARFIELD_RADIUS;
+      pos[i * 3 + 1] = real.pos[i * 3 + 1] * STARFIELD_RADIUS;
+      pos[i * 3 + 2] = real.pos[i * 3 + 2] * STARFIELD_RADIUS;
+      const m = real.mag[i];
+      alpha[i] = Math.max(0.08, Math.min(0.95, 1.0 - (m + 0.5) / 7.2)) ** 1.35;
+    }
+  } else {
+    const rand = seededRand(0.314159);
+    count = STARFIELD_COUNT;
+    pos = new Float32Array(count * 3);
+    col = new Float32Array(count * 3);
+    alpha = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      const u = rand() * 2 - 1;
+      const phi = rand() * Math.PI * 2;
+      const s = Math.sqrt(Math.max(0, 1 - u * u));
+      pos[i * 3] = STARFIELD_RADIUS * s * Math.cos(phi);
+      pos[i * 3 + 1] = STARFIELD_RADIUS * u;
+      pos[i * 3 + 2] = STARFIELD_RADIUS * s * Math.sin(phi);
+      const tint = rand();
+      alpha[i] = 0.08 + 0.34 * rand() ** 3.2;
+      col[i * 3] = tint < 0.25 ? 0.85 : (tint > 0.78 ? 1.08 : 0.96);
+      col[i * 3 + 1] = tint < 0.25 ? 0.92 : (tint > 0.78 ? 0.96 : 0.98);
+      col[i * 3 + 2] = tint < 0.25 ? 1.12 : (tint > 0.78 ? 0.82 : 1.02);
+    }
   }
 
   const geometry = new THREE.BufferGeometry();
@@ -66,7 +86,7 @@ function createBackdropStars() {
       void main() {
         vColor = aColor;
         vAlpha = aAlpha;
-        gl_PointSize = (1.1 + 1.4 * aAlpha) * uPixelRatio;
+        gl_PointSize = (1.1 + 2.1 * aAlpha) * uPixelRatio;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }
     `,
@@ -133,6 +153,17 @@ function cameraConfigFor(model, built = null) {
       const yaw = ts && Math.hypot(ts[0], ts[2]) > 1e-4 ? Math.atan2(ts[0], ts[2]) + 0.52 : 0.48;
       return { defaultDist: dist, minDist: 2.2, maxDist: dist * 2.4, yaw, pitch: model.mode === 'planet-moons' ? 0.36 : 0.62 };
     }
+    case 'neighborhood': {
+      const r = built?.maxRadius ?? 10.5;
+      const isCluster = model.mode === 'cluster';
+      return {
+        defaultDist: isCluster ? Math.max(13.0, r * 1.65) : Math.max(16.0, r * 1.55),
+        minDist: 2.5,
+        maxDist: r * 3.2,
+        yaw: isCluster ? 0.0 : 0.48,
+        pitch: isCluster ? 0.14 : 0.40,
+      };
+    }
     default:
       return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
   }
@@ -146,15 +177,17 @@ function buildModel(model, moonTexture) {
     case 'dso': return createDsoModel(model);
     case 'exotic': return createExoticModel(model);
     case 'system': return createSystemModel(model);
+    case 'neighborhood': return createNeighborhoodModel(model);
     default: return null;
   }
 }
 
-export function createInspector3d({ motion, moonTexture = null } = {}) {
+export function createInspector3d({ motion, moonTexture = null, catalog = null } = {}) {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 500);
   const orbit = createOrbitCamera({ camera, motion });
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
+  const projTmp = new THREE.Vector3();
 
   let scene = null;
   let backdrop = null;
@@ -166,6 +199,7 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
   let detachEvents = null;
   let detachPick = null;
   let focusCallback = null;
+  let labelsCallback = null;
   let introElapsed = INTRO_DURATION_S;
 
   function clearModel() {
@@ -181,7 +215,7 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
     if (scene) return;
     scene = new THREE.Scene();
     scene.background = new THREE.Color(0x000000);
-    backdrop = createBackdropStars();
+    backdrop = createBackdropStars(catalog);
     backdrop.setPixelRatio(pixelRatio);
     scene.add(backdrop.object);
   }
@@ -272,6 +306,7 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
     switchModel,
     close,
     setFocusCallback(fn) { focusCallback = fn; },
+    setLabelsCallback(fn) { labelsCallback = fn; },
     clearFocus() {
       activeModel?.highlightTarget?.(null);
       focusCallback?.(null);
@@ -364,6 +399,25 @@ export function createInspector3d({ motion, moonTexture = null } = {}) {
       activeModel.update(animDt);
       renderer.setRenderTarget(postTarget);
       renderer.render(scene, camera);
+      if (labelsCallback) {
+        const entries = activeModel.labelEntries;
+        if (entries?.length) {
+          camera.updateMatrixWorld();
+          const projected = [];
+          for (let i = 0; i < entries.length; i++) {
+            const e = entries[i];
+            projTmp.copy(e.pos).applyMatrix4(activeModel.group.matrixWorld).project(camera);
+            if (projTmp.z < -1 || projTmp.z > 1) continue;
+            const x = (projTmp.x + 1) * 0.5 * width;
+            const y = (1 - projTmp.y) * 0.5 * height;
+            if (x < 16 || x > width - 16 || y < 16 || y > height - 16) continue;
+            projected.push({ text: e.text, x, y, priority: e.priority ?? 0, isNamed: Boolean(e.isNamed), isRing: Boolean(e.isRing), isCenter: Boolean(e.isCenter) });
+          }
+          labelsCallback(projected);
+        } else {
+          labelsCallback(null);
+        }
+      }
       return true;
     },
   };

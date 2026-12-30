@@ -1,32 +1,52 @@
 // Interactive 3D Star System / Solar System orrery / Planet-Moons model.
 // 200% real catalog data only (zero simulated/fake planets or companions).
-// Supports raycast click-to-focus on any orbiting planet, moon, or binary companion.
+// ZERO flat spheres:
+//   - Host stars & binary companions use real animated NASA/SDO createStarModel shaders!
+//   - Solar System planets use real CC BY 4.0 2K equirectangular maps (+ clouds, rings, city lights)!
+//   - Confirmed NASA exoplanets use rich procedural PBR biome shaders driven by real catalog eqTempK/radEarth!
+//   - Planetary moons use rich cratered/volcanic/icy/hazy procedural shaders (Titan, Enceladus, Europa, Io...)!
 import * as THREE from 'three';
+import { BODY_TEXTURE_FILES, getTexture } from '../texture-cache.js';
 import { createBodyModel } from './body-model.js';
+import { createStarModel } from './star-model.js';
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 const TAU = Math.PI * 2;
 
-function planetColorFor(p) {
-  if (p.color !== undefined) return new THREE.Color(p.color);
-  // Physical qualitative tint from real catalog equilibrium temperature (K) or mass.
-  const t = p.eqTempK;
-  if (Number.isFinite(t)) {
-    if (t >= 1300) return new THREE.Color(0xd9623b); // hot lava / ultra-hot Jupiter
-    if (t >= 700) return new THREE.Color(0xd8a165);  // warm amber / hot Neptune
-    if (t >= 340) return new THREE.Color(0xcab68b);  // warm desert / Venus-like
-    if (t >= 200) return new THREE.Color(0x5d96c8);  // temperate zone candidate
-    return new THREE.Color(0x8faec9);                // cold ice giant / snowball
+const NOISE_GLSL = /* glsl */ `
+  float sHash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.zyx + 31.32);
+    return fract((p.x + p.y) * p.z);
   }
-  if (Number.isFinite(p.radEarth) && p.radEarth >= 6) return new THREE.Color(0xd2bc96); // gas giant
-  if (Number.isFinite(p.radEarth) && p.radEarth >= 2.2) return new THREE.Color(0x6b9fd0); // sub-Neptune
-  return new THREE.Color(0xb6aa98); // rocky / unknown temp
-}
+  float sNoise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    vec3 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(sHash31(i), sHash31(i + vec3(1,0,0)), u.x),
+          mix(sHash31(i + vec3(0,1,0)), sHash31(i + vec3(1,1,0)), u.x), u.y),
+      mix(mix(sHash31(i + vec3(0,0,1)), sHash31(i + vec3(1,0,1)), u.x),
+          mix(sHash31(i + vec3(0,1,1)), sHash31(i + vec3(1,1,1)), u.x), u.y),
+      u.z
+    );
+  }
+  float sFbm3(vec3 p) {
+    float v = 0.52 * sNoise3(p);
+    p = p * 2.07 + vec3(7.1, 13.3, 5.9);
+    v += 0.28 * sNoise3(p);
+    p = p * 2.03 + vec3(19.4, 3.2, 11.7);
+    v += 0.13 * sNoise3(p);
+    p = p * 2.11 + vec3(2.8, 17.6, 8.1);
+    v += 0.07 * sNoise3(p);
+    return v;
+  }
+`;
 
 function buildOrbitEllipse(a, ecc, segs = 128) {
   const e = clamp(Number.isFinite(ecc) ? ecc : 0, 0, 0.85);
   const b = a * Math.sqrt(Math.max(0.05, 1 - e * e));
-  const c = a * e; // star sits at one focus
+  const c = a * e;
   const pts = new Float32Array(segs * 3);
   for (let i = 0; i < segs; i++) {
     const th = (i / segs) * TAU;
@@ -39,86 +59,144 @@ function buildOrbitEllipse(a, ecc, segs = 128) {
   return g;
 }
 
-function createStarSphere(rgb, radius, track) {
-  const g = new THREE.SphereGeometry(radius, 40, 32);
-  const col = new THREE.Vector3(rgb[0] ?? 1, rgb[1] ?? 0.92, rgb[2] ?? 0.78);
-  const m = new THREE.ShaderMaterial({
-    uniforms: { uCol: { value: col } },
-    vertexShader: /* glsl */ `
-      varying vec3 vN;
-      varying vec3 vV;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vN = normalize(mat3(modelMatrix) * normal);
-        vV = normalize(cameraPosition - wp.xyz);
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uCol;
-      varying vec3 vN;
-      varying vec3 vV;
-      void main() {
-        float mu = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0);
-        vec3 c = uCol * (0.72 + 0.62 * mu);
-        gl_FragColor = vec4(min(c, vec3(1.5)), 1.0);
-      }
-    `,
-  });
-  track(g, m);
-  const mesh = new THREE.Mesh(g, m);
-
-  const hg = new THREE.SphereGeometry(radius * 2.15, 32, 24);
-  const hm = new THREE.ShaderMaterial({
-    uniforms: {
-      uCol: { value: col.clone() },
-      uStarR: { value: radius },
-      uHaloR: { value: radius * 2.15 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vCenter;
-      varying vec3 vWP;
-      void main() {
-        vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWP = wp.xyz;
-        vCenter = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
-        gl_Position = projectionMatrix * viewMatrix * wp;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uCol;
-      uniform float uStarR;
-      uniform float uHaloR;
-      varying vec3 vCenter;
-      varying vec3 vWP;
-      void main() {
-        vec3 rd = normalize(vWP - cameraPosition);
-        float b = length(cross(vCenter - cameraPosition, rd));
-        float t = clamp((b - uStarR) / max(uHaloR - uStarR, 1e-4), 0.0, 1.0);
-        float a = exp(-t * 4.2) * (1.0 - t) * (1.0 - t) * 0.56;
-        gl_FragColor = vec4(uCol * a, 1.0);
-      }
-    `,
-    side: THREE.BackSide,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.AdditiveBlending,
-  });
-  track(hg, hm);
-  const halo = new THREE.Mesh(hg, hm);
+// High-detail real CC BY 4.0 textured Solar System planet inside the orrery
+function createOrreryPlanet(p, rad, track) {
+  const files = BODY_TEXTURE_FILES[p.id];
+  const g = new THREE.SphereGeometry(rad, 40, 28);
   const grp = new THREE.Group();
-  grp.add(mesh, halo);
-  return { group: grp, mesh };
+
+  if (files?.map) {
+    const mapTex = getTexture(files.map, { srgb: true, repeat: true });
+    const nightTex = files.night ? getTexture(files.night, { srgb: true, repeat: true }) : null;
+    const specTex = files.specular ? getTexture(files.specular, { srgb: false, repeat: true }) : null;
+    const m = new THREE.ShaderMaterial({
+      uniforms: {
+        uMap: { value: mapTex },
+        uNight: { value: nightTex },
+        uHasNight: { value: nightTex ? 1 : 0 },
+        uSpec: { value: specTex },
+        uHasSpec: { value: specTex ? 1 : 0 },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vWP;
+        varying vec3 vNW;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWP = wp.xyz;
+          vNW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform sampler2D uMap;
+        uniform sampler2D uNight;
+        uniform float uHasNight;
+        uniform sampler2D uSpec;
+        uniform float uHasSpec;
+        varying vec2 vUv;
+        varying vec3 vWP;
+        varying vec3 vNW;
+        void main() {
+          vec3 N = normalize(vNW);
+          vec3 L = normalize(-vWP);
+          vec3 V = normalize(cameraPosition - vWP);
+          float ndl = dot(N, L);
+          float diff = max(0.0, ndl);
+          vec3 alb = texture2D(uMap, vUv).rgb;
+          vec3 col = alb * (0.14 + 1.12 * diff);
+          if (uHasSpec > 0.5 && diff > 0.0) {
+            float ocean = texture2D(uSpec, vUv).r;
+            vec3 H = normalize(L + V);
+            float sp = pow(max(0.0, dot(N, H)), 38.0) * ocean * diff * 0.55;
+            col += vec3(0.95, 0.96, 1.0) * sp;
+          }
+          if (uHasNight > 0.5) {
+            float dark = 1.0 - smoothstep(-0.18, 0.14, ndl);
+            col += texture2D(uNight, vUv).rgb * vec3(1.15, 0.88, 0.52) * dark * 0.95;
+          }
+          // Subtle sunlit atmosphere rim
+          float rim = pow(max(0.0, 1.0 - clamp(dot(N, V), 0.0, 1.0)), 3.5) * smoothstep(-0.2, 0.6, ndl);
+          col += vec3(0.45, 0.72, 1.0) * rim * (uHasNight > 0.5 ? 0.35 : 0.08);
+          gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.5)), 1.0);
+        }
+      `,
+    });
+    track(g, m);
+    const mesh = new THREE.Mesh(g, m);
+    grp.add(mesh);
+
+    if (files.clouds) {
+      const cTex = getTexture(files.clouds, { srgb: true, repeat: true });
+      const cg = new THREE.SphereGeometry(rad * 1.022, 32, 22);
+      const cm = new THREE.MeshBasicMaterial({
+        map: cTex,
+        transparent: true,
+        opacity: p.id === 'venus' ? 0.72 : 0.45,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      track(cg, cm);
+      grp.add(new THREE.Mesh(cg, cm));
+    }
+
+    if (p.hasRings) {
+      const rg = new THREE.RingGeometry(rad * 1.32, rad * 2.38, 72);
+      // Map radial UV cleanly onto 1D ring texture
+      const uv = rg.attributes.uv;
+      const pos = rg.attributes.position;
+      for (let i = 0; i < uv.count; i++) {
+        const rr = Math.hypot(pos.getX(i), pos.getY(i));
+        const t = clamp((rr - rad * 1.32) / (rad * 1.06), 0, 1);
+        uv.setXY(i, t, 0.5);
+      }
+      rg.rotateX(-Math.PI * 0.5);
+      const rTex = files.ring ? getTexture(files.ring, { srgb: true, repeat: false }) : null;
+      const rm = new THREE.MeshBasicMaterial({
+        map: rTex,
+        color: rTex ? 0xffffff : 0xdccaa2,
+        transparent: true,
+        opacity: 0.90,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      track(rg, rm);
+      const rMesh = new THREE.Mesh(rg, rm);
+      rMesh.rotation.z = 0.42;
+      grp.add(rMesh);
+    }
+
+    return { group: grp, mesh };
+  }
+
+  // Fallback rich procedural biome for Pluto or unmapped worlds
+  return createExoplanetMesh(p, rad, track);
 }
 
-function createLitPlanetMesh(color, radius, track) {
-  const g = new THREE.SphereGeometry(radius, 28, 20);
+// Rich procedural PBR biome shader for confirmed NASA exoplanets (zero flat spheres!).
+function createExoplanetMesh(p, rad, track) {
+  const t = Number.isFinite(p.eqTempK) ? p.eqTempK : 280;
+  const rE = Number.isFinite(p.radEarth) ? p.radEarth : 1.5;
+  const isGas = rE >= 3.8;
+  const isLava = t >= 1050 && !isGas;
+  const isHotGas = t >= 850 && isGas;
+  const isTemperate = t >= 200 && t <= 360 && !isGas;
+  const seedVal = ((String(p.name ?? '').charCodeAt(0) || 7) * 1.73 + (String(p.letter ?? 'b').charCodeAt(0) * 3.1)) % 17;
+
+  const g = new THREE.SphereGeometry(rad, 36, 26);
   const m = new THREE.ShaderMaterial({
-    uniforms: { uCol: { value: new THREE.Vector3(color.r, color.g, color.b) } },
+    uniforms: {
+      uSeed: { value: seedVal },
+      uMode: { value: isLava ? 0 : isHotGas ? 1 : isGas ? 2 : isTemperate ? 3 : 4 },
+      uTime: { value: 0 },
+    },
     vertexShader: /* glsl */ `
+      varying vec3 vObj;
       varying vec3 vWP;
       varying vec3 vNW;
       void main() {
+        vObj = normalize(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWP = wp.xyz;
         vNW = normalize(mat3(modelMatrix) * normal);
@@ -126,23 +204,158 @@ function createLitPlanetMesh(color, radius, track) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uCol;
+      uniform float uSeed;
+      uniform float uMode;
+      uniform float uTime;
+      varying vec3 vObj;
       varying vec3 vWP;
       varying vec3 vNW;
+      ${NOISE_GLSL}
       void main() {
-        // Illuminated from central star at origin.
-        vec3 toStar = normalize(-vWP);
-        float diff = max(0.0, dot(normalize(vNW), toStar));
-        vec3 c = uCol * (0.14 + 1.08 * diff);
-        gl_FragColor = vec4(clamp(c, vec3(0.0), vec3(1.4)), 1.0);
+        vec3 N = normalize(vNW);
+        vec3 L = normalize(-vWP);
+        vec3 V = normalize(cameraPosition - vWP);
+        float ndl = dot(N, L);
+        float diff = max(0.0, ndl);
+        float om = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+        vec3 p = vObj * 3.6 + vec3(uSeed, uSeed * 0.6, uSeed * 1.2);
+        float macro = sFbm3(p);
+        float fine = sFbm3(p * 3.1 + vec3(4.2, 8.7, 2.1));
+        vec3 alb = vec3(0.7);
+        vec3 emis = vec3(0.0);
+        vec3 atmo = vec3(0.45, 0.72, 1.0);
+        float atmoGain = 0.25;
+
+        if (uMode < 0.5) {
+          // Ultra-hot lava world: dark basalt crust + glowing molten magma fissures facing star!
+          float cracks = 1.0 - smoothstep(0.0, 0.14, abs(fine - 0.5));
+          alb = mix(vec3(0.14, 0.11, 0.10), vec3(0.32, 0.24, 0.19), macro);
+          emis = vec3(1.35, 0.38, 0.06) * cracks * (0.35 + 0.85 * smoothstep(-0.2, 0.7, ndl));
+          atmo = vec3(1.0, 0.45, 0.15);
+          atmoGain = 0.30;
+        } else if (uMode < 1.5) {
+          // Hot Jupiter: turbulent swirling crimson/amber/indigo atmospheric bands
+          float warp = sFbm3(vObj * 3.2 + vec3(uSeed));
+          float band = 0.5 + 0.5 * sin(vObj.y * 14.0 + warp * 5.0 + uTime * 0.2);
+          alb = mix(vec3(0.32, 0.14, 0.12), vec3(0.92, 0.58, 0.32), band * 0.7 + fine * 0.3);
+          atmo = vec3(1.0, 0.62, 0.34);
+          atmoGain = 0.38;
+        } else if (uMode < 2.5) {
+          // Cool / temperate gas giant or sub-Neptune: zonal cream/azure bands & ovals
+          float warp = sFbm3(vObj * 2.8 + vec3(uSeed));
+          float band = 0.5 + 0.5 * sin(vObj.y * 11.5 + warp * 3.8);
+          alb = mix(vec3(0.30, 0.52, 0.78), vec3(0.84, 0.88, 0.94), band * 0.68 + fine * 0.32);
+          atmo = vec3(0.50, 0.78, 1.0);
+          atmoGain = 0.34;
+        } else if (uMode < 3.5) {
+          // Temperate ocean/continental candidate (TRAPPIST-1 e/f/g etc.)
+          float land = smoothstep(0.50, 0.62, macro * 0.75 + fine * 0.25);
+          float ice = smoothstep(0.66, 0.84, abs(vObj.y) + (fine - 0.5) * 0.25);
+          float clouds = smoothstep(0.56, 0.82, sFbm3(vObj * 4.5 + vec3(uSeed + uTime * 0.04, 2.3, 6.1)));
+          vec3 ocean = mix(vec3(0.08, 0.24, 0.52), vec3(0.14, 0.42, 0.68), fine);
+          vec3 terrain = mix(vec3(0.24, 0.36, 0.22), vec3(0.56, 0.48, 0.36), fine);
+          alb = mix(ocean, terrain, land);
+          alb = mix(alb, vec3(0.88, 0.92, 0.96), ice);
+          alb = mix(alb, vec3(0.95, 0.96, 0.98), clouds * 0.58);
+          atmo = vec3(0.42, 0.74, 1.0);
+          atmoGain = 0.42;
+        } else {
+          // Rocky / desert / icy world
+          float ice = smoothstep(0.70, 0.86, abs(vObj.y));
+          alb = mix(vec3(0.46, 0.39, 0.33), vec3(0.82, 0.74, 0.64), macro * 0.65 + fine * 0.35);
+          alb = mix(alb, vec3(0.88, 0.90, 0.94), ice * 0.85);
+          atmo = vec3(0.72, 0.68, 0.62);
+          atmoGain = 0.14;
+        }
+
+        vec3 col = alb * (0.14 + 1.12 * diff) + emis;
+        col += atmo * pow(om, 3.2) * smoothstep(-0.18, 0.65, ndl) * atmoGain;
+        gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.5)), 1.0);
       }
     `,
   });
   track(g, m);
-  return new THREE.Mesh(g, m);
+  const mesh = new THREE.Mesh(g, m);
+  return { group: mesh, mesh, mat: m };
 }
 
-// Monotone log-spaced visual orbit radii preserving strict real catalog ordering.
+// Rich procedural moon shader (Titan haze, Enceladus fissures, Europa lineae, Io volcanism, Charon polar cap!)
+function createMoonMesh(m, moonR, toSun, track) {
+  const id = String(m.id ?? '').toLowerCase();
+  const base = new THREE.Color(m.color ?? 0xc8c0b4);
+  const isTitan = id === 'titan';
+  const isIce = id === 'enceladus' || id === 'europa' || id === 'triton';
+  const isIo = id === 'io';
+  const isCharon = id === 'charon';
+
+  const g = new THREE.SphereGeometry(moonR, 28, 22);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uBase: { value: new THREE.Vector3(base.r, base.g, base.b) },
+      uSun: { value: toSun.clone() },
+      uKind: { value: isTitan ? 1 : isIce ? 2 : isIo ? 3 : isCharon ? 4 : 0 },
+      uSeed: { value: ((id.charCodeAt(0) || 3) * 2.17) % 13 },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vObj;
+      varying vec3 vNW;
+      varying vec3 vWP;
+      void main() {
+        vObj = normalize(position);
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWP = wp.xyz;
+        vNW = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uBase;
+      uniform vec3 uSun;
+      uniform float uKind;
+      uniform float uSeed;
+      varying vec3 vObj;
+      varying vec3 vNW;
+      varying vec3 vWP;
+      ${NOISE_GLSL}
+      void main() {
+        vec3 N = normalize(vNW);
+        vec3 L = normalize(uSun);
+        vec3 V = normalize(cameraPosition - vWP);
+        float ndl = dot(N, L);
+        float diff = max(0.0, ndl);
+        float om = 1.0 - clamp(dot(N, V), 0.0, 1.0);
+        float f1 = sFbm3(vObj * 5.0 + vec3(uSeed));
+        float f2 = sFbm3(vObj * 13.0 + vec3(3.7, 8.2, 1.9));
+        vec3 alb = uBase * (0.72 + 0.56 * f1) * (0.85 + 0.30 * f2);
+        vec3 rim = vec3(0.0);
+
+        if (uKind > 0.5 && uKind < 1.5) {
+          // Titan thick golden-amber nitrogen/methane haze
+          float band = 0.5 + 0.5 * sin(vObj.y * 6.0 + f1 * 2.2);
+          alb = mix(vec3(0.76, 0.52, 0.22), vec3(0.95, 0.76, 0.42), band * 0.6 + f2 * 0.4);
+          rim = vec3(1.0, 0.76, 0.36) * pow(om, 2.8) * smoothstep(-0.2, 0.6, ndl) * 0.48;
+        } else if (uKind > 1.5 && uKind < 2.5) {
+          // Icy moons with fine surface fissures / lineae
+          float lineae = 1.0 - smoothstep(0.0, 0.09, abs(f2 - 0.5));
+          alb = mix(uBase * 1.08, vec3(0.58, 0.44, 0.36), lineae * 0.55);
+          rim = vec3(0.72, 0.88, 1.0) * pow(om, 3.4) * smoothstep(-0.1, 0.6, ndl) * 0.18;
+        } else if (uKind > 2.5 && uKind < 3.5) {
+          // Io volcanic calderas
+          float cal = smoothstep(0.74, 0.86, f2);
+          alb = mix(mix(vec3(0.88, 0.56, 0.20), vec3(1.0, 0.92, 0.42), f1), vec3(0.18, 0.12, 0.08), cal);
+        } else if (uKind > 3.5) {
+          // Charon Mordor Macula dark reddish north pole
+          float cap = smoothstep(0.58, 0.82, vObj.y + (f1 - 0.5) * 0.2);
+          alb = mix(alb, vec3(0.46, 0.26, 0.20), cap * 0.82);
+        }
+        gl_FragColor = vec4(clamp(alb * (0.14 + 1.08 * diff) + rim, vec3(0.0), vec3(1.4)), 1.0);
+      }
+    `,
+  });
+  track(g, mat);
+  return new THREE.Mesh(g, mat);
+}
+
 function mapOrbitRadii(items) {
   if (!items.length) return [];
   const raw = items.map((it, idx) => {
@@ -153,13 +366,12 @@ function mapOrbitRadii(items) {
   const lo = Math.min(...raw);
   const hi = Math.max(...raw);
   const span = Math.max(0.5, hi - lo);
-  const out = raw.map((v) => 2.25 + ((v - lo) / span) * 7.8);
-  // Enforce comfortable spacing so tight multi-planet systems (TRAPPIST-1) stay cleanly separable.
+  const out = raw.map((v) => 2.45 + ((v - lo) / span) * 7.8);
   const order = items.map((_, i) => i).sort((a, b) => out[a] - out[b]);
   for (let k = 1; k < order.length; k++) {
     const prev = order[k - 1];
     const cur = order[k];
-    if (out[cur] < out[prev] + 0.85) out[cur] = out[prev] + 0.85;
+    if (out[cur] < out[prev] + 0.95) out[cur] = out[prev] + 0.95;
   }
   return out;
 }
@@ -169,13 +381,25 @@ function buildStarSystem(params, track) {
   group.name = `system:${params.id ?? 'star'}`;
   const pickTargets = [];
   const orbiters = [];
+  const subModels = [];
 
-  const starRgb = params.starRgb ?? [1.0, 0.92, 0.76];
-  const hostRadius = 0.82;
-  const host = createStarSphere(starRgb, hostRadius, track);
-  group.add(host.group);
+  // REAL animated NASA/SDO star shader at center (ZERO flat spheres!)
+  const hostRadius = 0.88;
+  const hostStar = createStarModel({
+    rgb: params.starRgb ?? [1.0, 0.90, 0.68],
+    tempK: params.hostTempK ?? 5778,
+    cellScale: 5.5,
+    cellContrast: 0.34,
+    spotStrength: 0.28,
+    coronaStrength: 0.56,
+    limbDarkening: 0.58,
+  });
+  hostStar.group.scale.setScalar(hostRadius);
+  group.add(hostStar.group);
+  subModels.push(hostStar);
+  const hostHit = hostStar.group.getObjectByName('photosphere') ?? hostStar.group;
   pickTargets.push({
-    mesh: host.mesh,
+    mesh: hostHit,
     info: {
       kind: 'host',
       name: params.hostName ?? params.title ?? 'Host star',
@@ -184,49 +408,40 @@ function buildStarSystem(params, track) {
     },
   });
 
-  // Combine real exoplanets / solar system planets + real binary companions.
   const bodies = [];
-  for (const p of params.planets ?? []) {
-    bodies.push({ role: 'planet', ...p });
-  }
-  for (const c of params.companions ?? []) {
-    bodies.push({ role: 'companion', ...c });
-  }
+  for (const p of params.planets ?? []) bodies.push({ role: 'planet', ...p });
+  for (const c of params.companions ?? []) bodies.push({ role: 'companion', ...c });
   const radii = mapOrbitRadii(bodies);
   const maxOrbit = radii.length ? Math.max(...radii) : 4.5;
 
-  // Conservative habitable-zone translucent green annulus when host luminosity is known.
+  // Habitable zone annulus when host luminosity is known
   const lumSolar = params.lumSolar;
-  if (Number.isFinite(lumSolar) && lumSolar > 0 && bodies.length > 0 && bodies.some((b) => Number.isFinite(b.smaAu))) {
+  if (Number.isFinite(lumSolar) && lumSolar > 0 && bodies.some((b) => Number.isFinite(b.smaAu))) {
     const hzInAu = Math.sqrt(lumSolar / 1.1);
     const hzOutAu = Math.sqrt(lumSolar / 0.53);
     const auSamples = bodies.filter((b) => Number.isFinite(b.smaAu) && b.smaAu > 0);
-    if (auSamples.length >= 1) {
-      const logVals = auSamples.map((b) => Math.log10(b.smaAu));
-      const lo = Math.min(...logVals);
-      const hi = Math.max(...logVals);
-      const span = Math.max(0.5, hi - lo);
-      const mapAu = (au) => 2.25 + ((Math.log10(au) - lo) / span) * 7.8;
-      const rIn = mapAu(hzInAu);
-      const rOut = mapAu(hzOutAu);
-      if (rOut > 1.25 && rIn < maxOrbit + 1.5) {
-        const safeIn = clamp(rIn, 1.35, maxOrbit + 1.0);
-        const safeOut = clamp(rOut, safeIn + 0.35, maxOrbit + 1.8);
-        const hzg = new THREE.RingGeometry(safeIn, safeOut, 96, 1);
-        hzg.rotateX(-Math.PI * 0.5);
-        const hzm = new THREE.MeshBasicMaterial({
-          color: 0x3b8f62,
-          transparent: true,
-          opacity: 0.14,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          blending: THREE.AdditiveBlending,
-        });
-        track(hzg, hzm);
-        const hzMesh = new THREE.Mesh(hzg, hzm);
-        hzMesh.name = 'habitable-zone';
-        group.add(hzMesh);
-      }
+    const logVals = auSamples.map((b) => Math.log10(b.smaAu));
+    const lo = Math.min(...logVals);
+    const hi = Math.max(...logVals);
+    const span = Math.max(0.5, hi - lo);
+    const mapAu = (au) => 2.45 + ((Math.log10(au) - lo) / span) * 7.8;
+    const rIn = mapAu(hzInAu);
+    const rOut = mapAu(hzOutAu);
+    if (rOut > 1.35 && rIn < maxOrbit + 1.5) {
+      const safeIn = clamp(rIn, 1.45, maxOrbit + 1.0);
+      const safeOut = clamp(rOut, safeIn + 0.35, maxOrbit + 1.8);
+      const hzg = new THREE.RingGeometry(safeIn, safeOut, 96, 1);
+      hzg.rotateX(-Math.PI * 0.5);
+      const hzm = new THREE.MeshBasicMaterial({
+        color: 0x3b8f62,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      track(hzg, hzm);
+      group.add(new THREE.Mesh(hzg, hzm));
     }
   }
 
@@ -236,7 +451,6 @@ function buildStarSystem(params, track) {
     const ecc = clamp(b.ecc ?? 0, 0, 0.72);
     const isComp = b.role === 'companion';
 
-    // Hairline orbital ellipse
     const og = buildOrbitEllipse(a, ecc, 128);
     const om = new THREE.LineBasicMaterial({
       color: isComp ? 0xe0c898 : 0x8ea4be,
@@ -248,43 +462,43 @@ function buildStarSystem(params, track) {
     const line = new THREE.LineLoop(og, om);
     group.add(line);
 
-    let mesh;
     let holder;
+    let mesh;
+    let spinMat = null;
     if (isComp) {
-      const compR = b.type === 'whitedwarf' ? 0.20 : clamp(0.28 + 0.22 * (b.radSolar ?? 0.6), 0.24, 0.58);
-      const st = createStarSphere(b.rgb ?? [0.85, 0.90, 1.0], compR, track);
-      holder = st.group;
-      mesh = st.mesh;
+      const compR = b.type === 'whitedwarf' ? 0.22 : clamp(0.30 + 0.22 * (b.radSolar ?? 0.6), 0.28, 0.56);
+      const compStar = createStarModel({
+        rgb: b.rgb ?? [0.85, 0.90, 1.0],
+        tempK: b.tempK ?? 12000,
+        cellScale: 6.5,
+        cellContrast: b.type === 'whitedwarf' ? 0.20 : 0.32,
+        spotStrength: b.type === 'whitedwarf' ? 0.02 : 0.22,
+        coronaStrength: 0.45,
+        limbDarkening: 0.52,
+      });
+      compStar.group.scale.setScalar(compR);
+      holder = compStar.group;
+      mesh = compStar.group.getObjectByName('photosphere') ?? compStar.group;
+      subModels.push(compStar);
     } else {
       const rad = Number.isFinite(b.radEarth) && b.radEarth > 0
-        ? clamp(0.11 + 0.085 * Math.log2(1 + b.radEarth), 0.12, 0.42)
-        : 0.18;
-      holder = createLitPlanetMesh(planetColorFor(b), rad, track);
-      mesh = holder;
-      if (b.hasRings) {
-        const rg = new THREE.RingGeometry(rad * 1.4, rad * 2.35, 64);
-        rg.rotateX(-Math.PI * 0.5);
-        const rm = new THREE.MeshBasicMaterial({
-          color: 0xdccaa2,
-          transparent: true,
-          opacity: 0.65,
-          side: THREE.DoubleSide,
-          depthWrite: false,
-        });
-        track(rg, rm);
-        const rmMesh = new THREE.Mesh(rg, rm);
-        rmMesh.rotation.z = 0.42;
-        holder.add(rmMesh);
-      }
+        ? clamp(0.14 + 0.105 * Math.log2(1 + b.radEarth), 0.15, 0.48)
+        : 0.22;
+      const builtPlanet = params.isSolarSystem
+        ? createOrreryPlanet(b, rad, track)
+        : createExoplanetMesh(b, rad, track);
+      holder = builtPlanet.group;
+      mesh = builtPlanet.mesh;
+      spinMat = builtPlanet.mat ?? null;
     }
 
     const phase0 = bodies.length === 1 && isComp
-      ? 2.35 // start single-companion eccentric binaries well separated near apoapsis
-      : ((i * 2.399963 + 0.7) % TAU); // golden-angle stagger for immediate readability
+      ? 2.35
+      : ((i * 2.399963 + 0.7) % TAU);
     const semiMinor = a * Math.sqrt(Math.max(0.05, 1 - ecc * ecc));
     const focusOff = a * ecc;
     const pDays = Number.isFinite(b.periodDays) && b.periodDays > 0 ? b.periodDays : 365 * (a / 3) ** 1.5;
-    const omega = clamp(1.1 / Math.pow(pDays / 30, 0.36), 0.04, 1.4);
+    const omega = clamp(1.0 / Math.pow(pDays / 30, 0.36), 0.04, 1.3);
 
     holder.position.set(Math.cos(phase0) * a - focusOff, 0, Math.sin(phase0) * semiMinor);
     group.add(holder);
@@ -317,20 +531,25 @@ function buildStarSystem(params, track) {
         facts,
       },
     });
-    orbiters.push({ holder, a, b: semiMinor, c: focusOff, angle: phase0, omega });
+    orbiters.push({ holder, mesh, a, b: semiMinor, c: focusOff, angle: phase0, omega, spinMat });
   }
 
   return {
     group,
-    maxRadius: maxOrbit + 1.2,
+    maxRadius: maxOrbit + 1.4,
     pickTargets,
     update(dt) {
+      for (const sm of subModels) sm.update(dt);
       for (const o of orbiters) {
         o.angle += o.omega * dt;
         o.holder.position.set(Math.cos(o.angle) * o.a - o.c, 0, Math.sin(o.angle) * o.b);
+        if (dt > 0) o.mesh.rotation.y += 0.22 * dt;
+        if (o.spinMat?.uniforms?.uTime) o.spinMat.uniforms.uTime.value += dt;
       }
     },
-    disposeExtra() {},
+    disposeExtra() {
+      for (const sm of subModels) sm.dispose();
+    },
   };
 }
 
@@ -339,7 +558,7 @@ function buildPlanetMoons(params, track) {
   group.name = `moons:${params.bodyId}`;
   const hostBody = createBodyModel({
     ...(params.bodyModel ?? {}),
-    moons: [], // moons are rendered here with extended catalog + raycast picking
+    moons: [],
   });
   group.add(hostBody.group);
 
@@ -352,28 +571,11 @@ function buildPlanetMoons(params, track) {
   const orbiters = [];
   let maxOrbit = params.bodyModel?.hasRings ? 3.2 : 2.5;
 
-  const moonVert = /* glsl */ `
-    varying vec3 vNW;
-    void main() {
-      vNW = normalize(mat3(modelMatrix) * normal);
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `;
-  const moonFrag = /* glsl */ `
-    uniform vec3 uCol;
-    uniform vec3 uSun;
-    varying vec3 vNW;
-    void main() {
-      float diff = max(0.0, dot(normalize(vNW), normalize(uSun)));
-      gl_FragColor = vec4(uCol * (0.12 + 1.05 * diff), 1.0);
-    }
-  `;
-
   for (let i = 0; i < moonList.length; i++) {
     const m = moonList[i];
     const r = m.orbitRadiiHost ?? (2.0 + i * 0.75);
     if (r > maxOrbit) maxOrbit = r;
-    const moonR = clamp(0.04 + 0.065 * Math.sqrt((m.radiusKm ?? 1000) / Math.max(hostEqKm, 1000)), 0.055, 0.19);
+    const moonR = clamp(0.06 + 0.08 * Math.sqrt((m.radiusKm ?? 1000) / Math.max(hostEqKm, 1000)), 0.075, 0.22);
 
     const og = buildOrbitEllipse(r, 0, 96);
     const om = new THREE.LineBasicMaterial({
@@ -386,24 +588,13 @@ function buildPlanetMoons(params, track) {
     const line = new THREE.LineLoop(og, om);
     group.add(line);
 
-    const c = new THREE.Color(m.color ?? 0xc8c0b4);
-    const mg = new THREE.SphereGeometry(moonR, 24, 18);
-    const mm = new THREE.ShaderMaterial({
-      uniforms: {
-        uCol: { value: new THREE.Vector3(c.r, c.g, c.b) },
-        uSun: { value: toSun.clone() },
-      },
-      vertexShader: moonVert,
-      fragmentShader: moonFrag,
-    });
-    track(mg, mm);
-    const mesh = new THREE.Mesh(mg, mm);
+    const mesh = createMoonMesh(m, moonR, toSun, track);
     const ang = Number.isFinite(m.angleRad) ? m.angleRad : (i * 1.9);
     mesh.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
     group.add(mesh);
 
     const pDays = m.periodDays ?? 5;
-    const sign = pDays < 0 ? -1 : 1; // Triton retrograde!
+    const sign = pDays < 0 ? -1 : 1;
     const omega = sign * clamp(0.55 / Math.pow(Math.abs(pDays), 0.42), 0.05, 0.9);
     orbiters.push({ mesh, r, angle: ang, omega });
 
