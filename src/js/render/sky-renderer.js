@@ -13,6 +13,7 @@ import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
 import { createCardinals } from './cardinals.js';
 import { createDeepSky } from './deep-sky.js';
+import { createExotics } from './exotics.js';
 import { lmtFields } from '../astro/time.js';
 import { createGrid } from './grid.js';
 import { createHorizon } from './horizon.js';
@@ -176,6 +177,7 @@ export function createSkyRenderer({
   let selectedDsoId = null;
   const sun = createSun();
   const moon = createMoon();
+  const exotics = createExotics();
   const planets = createPlanets(maxPointSize);
   const horizon = createHorizon();
   const METEOR_CAPACITY = 12;
@@ -234,6 +236,7 @@ export function createSkyRenderer({
   labelLayer.addSet(createCardinals());
   const conSource = objects?.get('constellation') ?? null;
   const dsoSource = objects?.get('dso') ?? null;
+  const exoticSource = objects?.get('exotic') ?? null;
   const smallBodySource = objects?.get('smallbody') ?? null;
   const showerSource = objects?.get('shower') ?? null;
   const conLabels = buildConstellationLabels(catalog, figureData, conSource);
@@ -243,7 +246,7 @@ export function createSkyRenderer({
   const eqdGroup = new THREE.Object3D();
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
-  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, sun.object, moon.object, planets.points, planets.discs, ruler.object, marker.object);
+  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, exotics.object, sun.object, moon.object, planets.points, planets.discs, ruler.object, marker.object);
   scene.add(dome.object, eqjGroup, eqdGroup, grid.object, meteors.object, horizon.object);
 
   let width = 1;
@@ -268,7 +271,7 @@ export function createSkyRenderer({
       onTap?.(x, y, Boolean(shiftKey));
     },
   });
-  const inspector3d = createInspector3d({ motion });
+  const inspector3d = createInspector3d({ motion, moonTexture: moon.texture });
 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
@@ -322,6 +325,11 @@ export function createSkyRenderer({
     kind: 'smallbody', ids: null, offset: 0, count: 0,
     pos: null, mag: null, radius: null,
     priority: -5, extinction: true,
+  };
+  const exoticPickWrap = {
+    kind: 'exotic', ids: null, offset: 0, count: 0,
+    pos: null, mag: null, radius: null,
+    priority: 4, extinction: false,
   };
   const activePickSets = [];
   // Double-buffered env objects: flipping reference only on meaningful light/observer changes
@@ -392,6 +400,7 @@ export function createSkyRenderer({
     stars.setPixelRatio(ratio);
     planets.setPixelRatio(ratio);
     deepSky?.setPixelRatio(ratio);
+    exotics.setPixelRatio(ratio);
     smallBodyView?.setPixelRatio(ratio);
     meteors.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
@@ -504,6 +513,30 @@ export function createSkyRenderer({
       },
     });
   }
+  const exoticList = exoticSource?.all?.() ?? [];
+  if (exoticList.length > 0) {
+    labelLayer.addSet({
+      kind: 'exotic',
+      frame: 'eqj',
+      anchors: ANCHORS.BESIDE,
+      className: 'sky-label label-object',
+      count: exoticList.length,
+      text: (i) => exoticList[i].name,
+      priority: 64,
+      position(i, out) {
+        const v = exoticList[i].vec;
+        out[0] = v[0];
+        out[1] = v[1];
+        out[2] = v[2];
+        return out;
+      },
+      weight(i) {
+        if (!showAnnotations || !settings.compactObjects) return 0;
+        if (selectedSelection?.kind === 'exotic' && selectedSelection.id === exoticList[i].id) return 0;
+        return 0.92;
+      },
+    });
+  }
 
   function updateVisibility() {
     const guides = settings.lines && showAnnotations;
@@ -520,6 +553,7 @@ export function createSkyRenderer({
       glow: settings.deepSky,
       outlines: settings.deepSkyOutlines && showAnnotations,
     });
+    exotics.setVisible(settings.compactObjects && showAnnotations);
     labelDirty = true;
   }
 
@@ -1204,6 +1238,21 @@ export function createSkyRenderer({
           smallBodyPickWrap.priority = src.priority;
           smallBodyPickWrap.extinction = src.extinction;
           activePickSets.push(smallBodyPickWrap);
+        }
+      }
+      if (settings.compactObjects && exoticSource?.pickables) {
+        const sets = exoticSource.pickables();
+        if (sets.length > 0) {
+          const src = sets[0];
+          exoticPickWrap.ids = src.ids;
+          exoticPickWrap.offset = src.offset;
+          exoticPickWrap.count = src.count;
+          exoticPickWrap.pos = src.pos;
+          exoticPickWrap.mag = src.mag;
+          exoticPickWrap.radius = src.radius;
+          exoticPickWrap.priority = src.priority;
+          exoticPickWrap.extinction = src.extinction;
+          activePickSets.push(exoticPickWrap);
         }
       }
       if (activePickSets.length === 0) return null;

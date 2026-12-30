@@ -7,6 +7,7 @@ import { loadStarCatalog } from './data/star-catalog.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
 import { createDeepSkySource } from './objects/deep-sky-source.js';
+import { createExoticSource } from './objects/exotic-source.js';
 import { createPinSource } from './objects/pin-source.js';
 import { createObjectRegistry } from './objects/registry.js';
 import { createShowerSource } from './objects/shower-source.js';
@@ -79,6 +80,7 @@ async function init() {
     return dsoPromise;
   }
   const dsoSource = createDeepSkySource(loadDeepSkyData);
+  const exoticSource = createExoticSource();
   const showerSource = createShowerSource();
   let objects = null;
   const pinSource = createPinSource({
@@ -91,6 +93,7 @@ async function init() {
     createStarSource(catalog),
     createConstellationSource(catalog, figures),
     dsoSource,
+    exoticSource,
     createSmallBodySource(smallBodies, smallBodyJson),
     showerSource,
     pinSource,
@@ -218,6 +221,7 @@ async function init() {
     pinSource,
     smallBodies,
     dsoSource,
+    exoticSource,
     view,
     url,
     sky: sky.state,

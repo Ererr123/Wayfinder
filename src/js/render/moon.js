@@ -530,6 +530,7 @@ export function createMoon() {
 
   return {
     object,
+    texture: albedoTex,
     get drawnAngRadius() { return drawnAngRadius; },
     setState(moonBody, sunGeoKm, moonGeoKm, enlargeActive, atmosphere, sunAltDeg = -90, obscuration = 0) {
       if (!moonBody || moonBody.distAu <= 0) {

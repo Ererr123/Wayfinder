@@ -1,6 +1,7 @@
 // Builds pure, structured 3D-inspection descriptors from Wayfinder's catalog, ephemeris,
 // small-body, and deep-sky entries. Zero external dependencies; never fabricates unknown facts.
 import { BODIES, SATURN_RINGS } from '../data/bodies.js';
+import { EXOTIC_TYPE_LABELS } from '../data/exotics.js';
 import { bvToKelvin, spectralToBv, starRgb } from './star-color.js';
 import { pcToLy } from './units.js';
 
@@ -526,7 +527,71 @@ function buildDsoParams(selection, dsoEntry) {
   };
 }
 
-export function buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry } = {}) {
+function fmtMassSolar(m) {
+  if (!Number.isFinite(m) || m <= 0) return '—';
+  if (m >= 1e9) return `${(m / 1e9).toFixed(2)}B M☉`;
+  if (m >= 1e6) return `${(m / 1e6).toFixed(2)}M M☉`;
+  if (m >= 100) return `${fmtInt(m)} M☉`;
+  return `${m.toFixed(m >= 10 ? 1 : 2)} M☉`;
+}
+
+function fmtExoticDistLy(ly) {
+  if (!Number.isFinite(ly) || ly <= 0) return '—';
+  if (ly >= 1e9) return `${(ly / 1e9).toFixed(2)}B ly`;
+  if (ly >= 1e6) return `${(ly / 1e6).toFixed(1)}M ly`;
+  if (ly >= 1000) return `${fmtInt(ly)} ly`;
+  return `${ly.toFixed(1)} ly`;
+}
+
+function buildExoticParams(selection, exoticEntry) {
+  if (!exoticEntry) return null;
+  const id = exoticEntry.id ?? selection.id;
+  const exoticType = exoticEntry.type || 'blackhole';
+  const typeLabel = EXOTIC_TYPE_LABELS[exoticType] || 'Compact object';
+  const facts = [{ label: 'Type', value: typeLabel }];
+  if (Number.isFinite(exoticEntry.massSolar)) {
+    facts.push({ label: 'Mass', value: fmtMassSolar(exoticEntry.massSolar) });
+  }
+  if (Number.isFinite(exoticEntry.redshift)) {
+    facts.push({ label: 'Redshift', value: `z = ${exoticEntry.redshift.toFixed(3)}` });
+  }
+  if (Number.isFinite(exoticEntry.periodMs)) {
+    const p = exoticEntry.periodMs >= 1000
+      ? `${(exoticEntry.periodMs / 1000).toFixed(2)} s`
+      : `${exoticEntry.periodMs.toFixed(1)} ms`;
+    facts.push({ label: 'Spin period', value: p });
+  }
+  if (Number.isFinite(exoticEntry.tempK)) {
+    facts.push({ label: 'Temperature', value: `${fmtInt(exoticEntry.tempK)} K` });
+  }
+  if (Number.isFinite(exoticEntry.distLy)) {
+    facts.push({ label: 'Distance', value: fmtExoticDistLy(exoticEntry.distLy) });
+  }
+  if (Number.isFinite(exoticEntry.mag)) {
+    facts.push({ label: 'Magnitude', value: exoticEntry.mag.toFixed(2) });
+  }
+
+  return {
+    kind: 'exotic',
+    id,
+    title: exoticEntry.name || id,
+    subtitle: exoticEntry.con ? `${typeLabel} · ${exoticEntry.con}` : typeLabel,
+    facts,
+    scaleNote: exoticEntry.summary || `Illustrative 3D ${typeLabel.toLowerCase()} model`,
+    model: {
+      type: 'exotic',
+      exoticType,
+      id,
+      hasJets: Boolean(exoticEntry.hasJets),
+      tempK: Number.isFinite(exoticEntry.tempK) ? exoticEntry.tempK : null,
+      periodMs: Number.isFinite(exoticEntry.periodMs) ? exoticEntry.periodMs : null,
+      massSolar: Number.isFinite(exoticEntry.massSolar) ? exoticEntry.massSolar : null,
+      seed: hashSeed(`exotic:${id}`),
+    },
+  };
+}
+
+export function buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry } = {}) {
   if (!selection || !selection.kind) return null;
   switch (selection.kind) {
     case 'star':
@@ -537,6 +602,8 @@ export function buildInspectParams(selection, { catalog, ephemeris, smallBodies,
       return buildSmallBodyParams(selection, smallBodies);
     case 'dso':
       return buildDsoParams(selection, dsoEntry);
+    case 'exotic':
+      return buildExoticParams(selection, exoticEntry);
     default:
       return null;
   }

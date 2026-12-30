@@ -12,6 +12,7 @@ export const LAYERS = [
   { key: 'objectNames', label: 'Object names' },
   { key: 'deepSky', label: 'Deep-sky objects' },
   { key: 'deepSkyOutlines', label: 'Deep-sky outlines' },
+  { key: 'compactObjects', label: 'Compact objects & AGN' },
   { key: 'meteors', label: 'Meteor showers' },
   { key: 'twinkle', label: 'Twinkling' },
   { key: 'milkyWay', label: 'Milky Way' },

@@ -233,7 +233,8 @@ export function initInspector({
     if (!pinBtn.hidden) setText(pinBtn, selection.kind === 'pin' ? 'Edit pin' : 'Pin custom name');
     measureBtn.hidden = !onMeasure || !hasPos;
     const canInspect = Boolean(onInspect3d)
-      && (selection.kind === 'star' || selection.kind === 'body' || selection.kind === 'smallbody' || selection.kind === 'dso');
+      && (selection.kind === 'star' || selection.kind === 'body' || selection.kind === 'smallbody'
+        || selection.kind === 'dso' || selection.kind === 'exotic');
     inspect3dBtn.hidden = !canInspect;
     const shared = sharedRows(source, selection.id);
     currentAltitude = shared.altitude;

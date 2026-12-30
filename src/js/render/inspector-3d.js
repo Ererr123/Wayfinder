@@ -3,12 +3,14 @@
 import * as THREE from 'three';
 import { createBodyModel } from './models/body-model.js';
 import { createDsoModel } from './models/dso-model.js';
+import { createExoticModel } from './models/exotic-model.js';
 import { createSmallBodyModel } from './models/small-body-model.js';
 import { createStarModel } from './models/star-model.js';
 import { createOrbitCamera } from './orbit-camera.js';
 
 const STARFIELD_COUNT = 1200;
 const STARFIELD_RADIUS = 180;
+const INTRO_DURATION_S = 0.28;
 
 function seededRand(seed) {
   let s = (Math.floor(seed * 4294967295) >>> 0) || 0x9e3779b9;
@@ -116,22 +118,30 @@ function cameraConfigFor(model) {
         return { defaultDist: 4.5, minDist: 1.2, maxDist: 14, yaw: 0.40, pitch: 0.24 };
       }
       return { defaultDist: 5.8, minDist: 1.35, maxDist: 18, yaw: 0.45, pitch: 0.24 };
+    case 'exotic':
+      if (model.exoticType === 'quasar') return { defaultDist: 8.2, minDist: 2.2, maxDist: 24, yaw: 0.55, pitch: 0.28 };
+      if (model.exoticType === 'blackhole') return { defaultDist: 6.2, minDist: 1.85, maxDist: 18, yaw: 0.48, pitch: 0.22 };
+      if (model.exoticType === 'pulsar' || model.exoticType === 'magnetar') {
+        return { defaultDist: 5.8, minDist: 1.6, maxDist: 18, yaw: 0.52, pitch: 0.26 };
+      }
+      return { defaultDist: 3.2, minDist: 1.35, maxDist: 10, yaw: 0.35, pitch: 0.16 };
     default:
       return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
   }
 }
 
-function buildModel(model) {
+function buildModel(model, moonTexture) {
   switch (model?.type) {
     case 'star': return createStarModel(model);
-    case 'body': return createBodyModel(model);
+    case 'body': return createBodyModel(moonTexture ? { ...model, moonTexture } : model);
     case 'smallbody': return createSmallBodyModel(model);
     case 'dso': return createDsoModel(model);
+    case 'exotic': return createExoticModel(model);
     default: return null;
   }
 }
 
-export function createInspector3d({ motion } = {}) {
+export function createInspector3d({ motion, moonTexture = null } = {}) {
   const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 500);
   const orbit = createOrbitCamera({ camera, motion });
 
@@ -143,6 +153,7 @@ export function createInspector3d({ motion } = {}) {
   let height = 1;
   let pixelRatio = 1;
   let detachEvents = null;
+  let introElapsed = INTRO_DURATION_S;
 
   function clearModel() {
     if (activeModel) {
@@ -164,7 +175,7 @@ export function createInspector3d({ motion } = {}) {
 
   function open(params) {
     if (!params?.model) return false;
-    const built = buildModel(params.model);
+    const built = buildModel(params.model, moonTexture);
     if (!built) return false;
 
     ensureScene();
@@ -180,6 +191,8 @@ export function createInspector3d({ motion } = {}) {
       autoRotate: !motion?.reduced,
     });
     orbit.update(0);
+    const instant = Boolean(motion?.reduced || motion?.frozen);
+    introElapsed = instant ? INTRO_DURATION_S : 0;
     camera.aspect = width / Math.max(1, height);
     camera.updateProjectionMatrix();
     return true;
@@ -189,12 +202,7 @@ export function createInspector3d({ motion } = {}) {
     detachEvents?.();
     detachEvents = null;
     clearModel();
-    if (backdrop) {
-      scene?.remove(backdrop.object);
-      backdrop.dispose();
-      backdrop = null;
-    }
-    scene = null;
+    introElapsed = INTRO_DURATION_S;
   }
 
   return {
@@ -250,6 +258,17 @@ export function createInspector3d({ motion } = {}) {
       const animDt = motion?.frozen ? 0 : Math.min(0.05, Math.max(0, (dtMs || 0) / 1000));
       const orbitDt = motion?.frozen ? 0 : animDt;
       orbit.update(orbitDt);
+      if (introElapsed < INTRO_DURATION_S) {
+        introElapsed = Math.min(INTRO_DURATION_S, introElapsed + animDt);
+        const t = introElapsed / INTRO_DURATION_S;
+        const ease = 1 - (1 - t) * (1 - t) * (1 - t);
+        const pull = 1 + 0.72 * (1 - ease);
+        camera.position.multiplyScalar(pull);
+        camera.lookAt(0, 0, 0);
+        activeModel.group.scale.setScalar(0.68 + 0.32 * ease);
+      } else {
+        activeModel.group.scale.setScalar(1);
+      }
       activeModel.update(animDt);
       renderer.setRenderTarget(postTarget);
       renderer.render(scene, camera);

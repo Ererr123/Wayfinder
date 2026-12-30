@@ -21,6 +21,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   twinkle: true,
   deepSky: true,
   deepSkyOutlines: false,
+  compactObjects: false,
   meteors: true,
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap
   nightVision: false,

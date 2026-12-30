@@ -79,7 +79,7 @@ function installNightFilter() {
 export function initUi(ctx) {
   const {
     store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris, pinSource,
-    smallBodies, dsoSource,
+    smallBodies, dsoSource, exoticSource,
   } = ctx;
   const root = document.getElementById('ui');
   const page = document.documentElement;
@@ -277,7 +277,8 @@ export function initUi(ctx) {
   function enterInspect3d(selection) {
     if (!selection || !view.openInspect3d) return false;
     const dsoEntry = selection.kind === 'dso' ? dsoSource?.entry?.(selection.id) ?? null : null;
-    const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry });
+    const exoticEntry = selection.kind === 'exotic' ? exoticSource?.entry?.(selection.id) ?? null : null;
+    const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry });
     if (!params) return false;
     overlays.close();
     if (!view.openInspect3d(params)) return false;
@@ -453,6 +454,7 @@ export function initUi(ctx) {
       onOff('gridGalactic', 'galactic grid'),
       onOff('atmosphere', 'atmosphere'),
       onOff('landscape', 'landscape'),
+      onOff('compactObjects', 'compact objects & AGN'),
       { id: 'now', label: 'Go to now', run: timeBar.goNow },
       { id: 'play', label: store.get().time.rate === 0 ? 'Play time' : 'Pause time', run: timeBar.togglePlay },
       { id: 'location', label: 'Set location', run: () => overlays.open('location') },

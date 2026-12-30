@@ -247,9 +247,9 @@ const GLOW_SPHERE_FRAG = /* glsl */ `
     float ndotv = abs(dot(N, V));
     float softEdge = pow(max(0.0, ndotv), uRimPower);
     float core = exp(-(1.0 - ndotv) * uCoreTightness);
-    float alpha = (0.35 * softEdge + 0.65 * core) * uIntensity;
+    float alpha = (0.22 * softEdge + 0.78 * core) * smoothstep(0.04, 0.36, ndotv) * uIntensity;
     if (alpha <= 0.001) discard;
-    vec3 col = mix(uOuterColor, uInnerColor, smoothstep(0.15, 0.92, ndotv));
+    vec3 col = mix(uOuterColor, uInnerColor, smoothstep(0.20, 0.94, ndotv));
     gl_FragColor = vec4(col * alpha, alpha);
   }
 `;
@@ -587,8 +587,8 @@ function buildSpiralOrLenticular({ isLenticular, axisRatio, paDeg, seed, rng, tr
         const armMix = clamp(Math.exp(-dTheta * dTheta * 3.8), 0, 1);
         const base = mixRgb(colBulge, colArmBlue, Math.pow(outerT, 0.72) * (0.58 + 0.42 * armMix));
         rgb = mixRgb(base, colArmWhite, rng() * 0.36 * armMix);
-        size = 1.45 + Math.pow(rng(), 2.2) * 2.8;
-        alpha = (0.20 + 0.30 * armMix) * (1.0 - 0.25 * outerT);
+        size = 1.55 + Math.pow(rng(), 2.1) * 3.0;
+        alpha = (0.28 + 0.36 * armMix) * (1.0 - 0.22 * outerT);
       }
     }
 
@@ -609,29 +609,83 @@ function buildSpiralOrLenticular({ isLenticular, axisRatio, paDeg, seed, rng, tr
     sizes,
     alphas,
     phases,
-    scale: 8.2,
+    scale: 8.8,
     minSize: 1.05,
     maxSize: 24.0,
-    coreSharpness: 10.5,
-    haloWeight: 0.28,
+    coreSharpness: 14.0,
+    haloWeight: 0.24,
     renderOrder: 2,
   });
   track(stars.geom, stars.mat);
   tiltGroup.add(stars.pts);
 
-  // Soft translucent volumetric core bulge (visible especially when orbiting edge-on).
+  // Soft seamless volumetric core bulge (smoothly vanishes before sphere boundary).
   const bulge = createVolumetricGlowSphere({
-    radius: 1.15,
-    scale: [1.22, isLenticular ? 0.56 : 0.48, 1.22],
-    innerColor: [1.0, 0.90, 0.68],
-    outerColor: [0.84, 0.62, 0.38],
-    intensity: isLenticular ? 0.34 : 0.42,
-    coreTightness: 10.5,
-    rimPower: 3.1,
+    radius: 1.25,
+    scale: [1.10, isLenticular ? 0.50 : 0.40, 1.10],
+    innerColor: [1.28, 1.04, 0.72],
+    outerColor: [0.80, 0.52, 0.28],
+    intensity: isLenticular ? 0.42 : 0.32,
+    coreTightness: 24.0,
+    rimPower: 8.0,
     renderOrder: 0,
   });
   track(bulge.geom, bulge.mat);
   tiltGroup.add(bulge.mesh);
+
+  // Luminous spiral galaxy disk haze (sweeping glowing sapphire/ivory arms beneath 3D starfield).
+  if (!isLenticular) {
+    const glowDiskGeom = new THREE.CircleGeometry(3.45, 72);
+    glowDiskGeom.rotateX(-Math.PI * 0.5);
+    const glowDiskMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uRadius: { value: 3.45 },
+        uPitch: { value: -pitchK },
+        uSeed: { value: -coreSpin },
+      },
+      vertexShader: /* glsl */ `
+        varying vec2 vP;
+        void main() {
+          vP = position.xz;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uRadius;
+        uniform float uPitch;
+        uniform float uSeed;
+        varying vec2 vP;
+        ${GLSL_NOISE_3D}
+        void main() {
+          float r = length(vP);
+          float nr = r / max(0.01, uRadius);
+          if (nr >= 1.0) discard;
+          vec2 dir = vP / max(r, 1e-4);
+          float twist = uPitch * log(1.0 + nr * 4.8) + uSeed;
+          float c = cos(twist);
+          float s = sin(twist);
+          vec2 rot = vec2(dir.x * c - dir.y * s, dir.x * s + dir.y * c);
+          float arms = 0.5 + 0.5 * (rot.x * rot.x - rot.y * rot.y);
+          float armRidge = pow(clamp(arms, 0.0, 1.0), 3.8);
+          float clump = dsoFbm3(vec3(rot * 5.4, nr * 6.5));
+          float core = exp(-nr * nr * 18.0);
+          float disc = (1.0 - smoothstep(0.06, 0.98, nr));
+          float lum = core * 0.78 + disc * (0.04 + 0.42 * armRidge * (0.35 + 1.05 * clump));
+          vec3 armCol = mix(vec3(0.32, 0.58, 1.15), vec3(0.96, 0.68, 0.58), smoothstep(0.64, 0.90, clump) * (1.0 - nr * 0.7));
+          vec3 col = mix(armCol, vec3(1.24, 0.98, 0.66), clamp(core * 1.6 + (1.0 - smoothstep(0.0, 0.28, nr)) * 0.70, 0.0, 1.0));
+          gl_FragColor = vec4(col * lum, lum);
+        }
+      `,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    });
+    const glowDisk = new THREE.Mesh(glowDiskGeom, glowDiskMat);
+    glowDisk.renderOrder = 1;
+    track(glowDiskGeom, glowDiskMat);
+    tiltGroup.add(glowDisk);
+  }
 
   // Faint equatorial dust-lane plane for spiral galaxies (iconic M31 / NGC 4565 edge-on look).
   if (!isLenticular) {
@@ -642,7 +696,7 @@ function buildSpiralOrLenticular({ isLenticular, axisRatio, paDeg, seed, rng, tr
         uRadius: { value: 3.32 },
         uPitch: { value: -pitchK },
         uSeed: { value: -coreSpin + 0.22 },
-        uStrength: { value: 0.24 },
+        uStrength: { value: 0.18 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vPlanePos;

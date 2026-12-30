@@ -376,7 +376,12 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
     e.preventDefault(); // keeps trackpad pinch from zooming the page
     const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
     if (!Number.isFinite(px) || px === 0) return; // a sideways scroll is not a zoom
-    const rate = e.ctrlKey ? PINCH_WHEEL_ZOOM_PER_PX : WHEEL_ZOOM_PER_PX;
+    let rate = e.ctrlKey ? PINCH_WHEEL_ZOOM_PER_PX : WHEEL_ZOOM_PER_PX;
+    if (!e.ctrlKey && fov < 10) {
+      // Gently accelerate scroll zoom once tightly framed so deep zooms feel responsive.
+      const t = clamp((Math.log(10) - Math.log(Math.max(fov, FOV_MIN))) / (Math.log(10) - Math.log(0.05)), 0, 1);
+      rate *= 1 + 1.2 * t;
+    }
     zoomTo(Math.exp(px * rate), normalX(e.clientX), normalY(e.clientY));
   }, { passive: false });
 

@@ -17,6 +17,7 @@ const TEX_W = 1024;
 const TEX_H = 512;
 const ALBEDO_SCALE = 1.25;
 const SLOPE_MAX = 0.18;
+let cachedMoonTexture = null;
 
 const SATURN_EQ_KM = BODIES.find((b) => b.id === 'saturn').eqKm;
 const RING_C_IN = SATURN_RINGS[0].innerKm / SATURN_EQ_KM;
@@ -1106,8 +1107,11 @@ export function createBodyModel(params = {}) {
 
   let globeMat;
   if (bodyId === 'moon') {
-    const moonTex = bakeMoonTexture();
-    textures.push(moonTex);
+    let moonTex = params.moonTexture || null;
+    if (!moonTex) {
+      if (!cachedMoonTexture) cachedMoonTexture = bakeMoonTexture();
+      moonTex = cachedMoonTexture;
+    }
     globeMat = new THREE.ShaderMaterial({
       uniforms: {
         uAlbedo: { value: moonTex },
