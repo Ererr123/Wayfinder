@@ -10,7 +10,7 @@ const CONSTELLATION_NAMES = new Map(CONSTELLATIONS.map((c) => [c.abbr, c.name]))
 
 export function initInspector({
   root, store, clock, objects, sky, horizontal, ofDate, modes, getFov, onZoomTo, getMoon, getLight,
-  onPin, onMeasure, getRulerStatus, onClearRuler,
+  onPin, onMeasure, getRulerStatus, onClearRuler, onInspect3d,
 }) {
   const title = el('h2', { id: 'star-name' });
   const also = el('p', { id: 'info-also', class: 'muted' });
@@ -46,7 +46,16 @@ export function initInspector({
     },
   }, 'Measure from here');
   measureBtn.hidden = !onMeasure;
-  const actionsRow = el('div', { id: 'info-actions' }, zoomBtn, pinBtn, measureBtn);
+  const inspect3dBtn = el('button', {
+    type: 'button',
+    id: 'info-inspect-3d',
+    onclick: () => {
+      const { selection } = store.get();
+      if (selection && onInspect3d) onInspect3d(selection);
+    },
+  }, 'Inspect 3D');
+  inspect3dBtn.hidden = !onInspect3d;
+  const actionsRow = el('div', { id: 'info-actions' }, zoomBtn, inspect3dBtn, pinBtn, measureBtn);
   const rulerClear = el('button', {
     type: 'button',
     id: 'info-ruler-clear',
@@ -223,6 +232,9 @@ export function initInspector({
     pinBtn.hidden = !onPin || !hasPos;
     if (!pinBtn.hidden) setText(pinBtn, selection.kind === 'pin' ? 'Edit pin' : 'Pin custom name');
     measureBtn.hidden = !onMeasure || !hasPos;
+    const canInspect = Boolean(onInspect3d)
+      && (selection.kind === 'star' || selection.kind === 'body' || selection.kind === 'smallbody' || selection.kind === 'dso');
+    inspect3dBtn.hidden = !canInspect;
     const shared = sharedRows(source, selection.id);
     currentAltitude = shared.altitude;
     const below = info.events !== null && shared.altitude !== null && shared.altitude < 0;

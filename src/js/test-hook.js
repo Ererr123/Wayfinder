@@ -20,7 +20,10 @@ function positionAngleDeg(pos, v) {
 }
 
 // Read-only window for end-to-end tests; installed only with ?test=1.
-export function installTestHook({ store, clock, sky, view, catalog, objects, ephemeris, ready, epochYears }) {
+export function installTestHook({
+  store, clock, sky, view, catalog, objects, ephemeris, ready, epochYears,
+  enterInspect3d, exitInspect3d,
+}) {
   let timing = null;
   ready.then((t) => { timing = t; });
 
@@ -115,6 +118,17 @@ export function installTestHook({ store, clock, sky, view, catalog, objects, eph
     luminance: () => view.luminance(),
     labels: () => view.labels(),
     figure: (con) => view.figure(con),
+    inspect3d: {
+      open: (kind, id) => {
+        const sel = { kind, id };
+        store.set({ selection: sel });
+        return enterInspect3d?.(sel) ?? false;
+      },
+      close: () => exitInspect3d?.() ?? false,
+      isOpen: () => view.isInspect3dOpen?.() ?? false,
+      state: () => view.getInspect3dState?.() ?? null,
+      orbit: (dYaw, dPitch) => view.orbitInspect3d?.(dYaw, dPitch),
+    },
     timing: () => timing && { ...timing },
   });
 }

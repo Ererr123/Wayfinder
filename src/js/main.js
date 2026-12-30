@@ -216,6 +216,8 @@ async function init() {
     objects,
     ephemeris,
     pinSource,
+    smallBodies,
+    dsoSource,
     view,
     url,
     sky: sky.state,
@@ -281,7 +283,12 @@ async function init() {
   }
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
-    installTestHook({ store, clock, sky, view, catalog, objects, ephemeris, ready, epochYears: () => epochYears });
+    installTestHook({
+      store, clock, sky, view, catalog, objects, ephemeris, ready,
+      epochYears: () => epochYears,
+      enterInspect3d: (sel) => ui?.enterInspect3d?.(sel) ?? false,
+      exitInspect3d: () => ui?.exitInspect3d?.() ?? false,
+    });
     if (store.get().settings.boundaries) maybeLoadBoundaries();
     startDeepSkyLoad();
   }

@@ -50,9 +50,9 @@ test('URL state parses the documented parameters', () => {
   });
 });
 
-test('URL state allows fov down to 0.1 and rejects invalid select tokens', () => {
-  assert.equal(parseUrlState('?fov=0.1').fov, 0.1);
-  assert.equal(parseUrlState('?fov=0.05').fov, undefined);
+test('URL state allows fov down to 0.002 and rejects invalid select tokens', () => {
+  assert.equal(parseUrlState('?fov=0.002').fov, 0.002);
+  assert.equal(parseUrlState('?fov=0.001').fov, undefined);
   assert.equal(parseUrlState('?select=body:jupiter').select, 'body:jupiter');
   assert.equal(parseUrlState('?select=star:hip32349').select, 'star:hip32349');
   assert.equal(parseUrlState('?select=badtoken').select, undefined);

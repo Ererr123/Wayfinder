@@ -16,6 +16,7 @@ import { createDeepSky } from './deep-sky.js';
 import { lmtFields } from '../astro/time.js';
 import { createGrid } from './grid.js';
 import { createHorizon } from './horizon.js';
+import { createInspector3d } from './inspector-3d.js';
 import { ANCHORS } from './label-layout.js';
 import { createLabelLayer } from './labels.js';
 import { createBoundaries, createFigures } from './lines.js';
@@ -267,6 +268,7 @@ export function createSkyRenderer({
       onTap?.(x, y, Boolean(shiftKey));
     },
   });
+  const inspector3d = createInspector3d({ motion });
 
   const scratch = new THREE.Vector3();
   const eqjToClip = new THREE.Matrix4();
@@ -398,6 +400,7 @@ export function createSkyRenderer({
     boundaries?.setView(width, height, ratio);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    inspector3d.resize(width, height, ratio);
     labelVersion = -1;
     labelDirty = true;
     dirty = true;
@@ -804,6 +807,13 @@ export function createSkyRenderer({
     const nowMs = timestampMs ?? lastFrameMs ?? 0;
     const dtMs = lastFrameMs === null ? 0 : Math.min(200, Math.max(0, nowMs - lastFrameMs));
     lastFrameMs = nowMs;
+    if (inspector3d.isOpen) {
+      renderer.info.reset();
+      passes = 0;
+      inspector3d.render(dtMs, renderer, post.target);
+      passes = 1 + post.present();
+      return;
+    }
     if (timestampMs !== undefined) {
       controller.update(timestampMs);
       stars.setTime((timestampMs / 1000) % 1000);
@@ -1029,6 +1039,25 @@ export function createSkyRenderer({
     },
 
     rulerInfo: () => rulerActiveInfo,
+
+    openInspect3d(params) {
+      if (!inspector3d.open(params)) return false;
+      controller.setEnabled(false);
+      inspector3d.resize(width, height, pixelRatio);
+      inspector3d.attachEvents(canvas);
+      return true;
+    },
+    closeInspect3d() {
+      inspector3d.close();
+      controller.setEnabled(true);
+      labelDirty = true;
+    },
+    resetInspect3d: () => inspector3d.reset(),
+    setInspect3dRotate: (on) => inspector3d.setAutoRotate(on),
+    isInspect3dOpen: () => inspector3d.isOpen,
+    isInspect3dRotating: () => inspector3d.isAutoRotating(),
+    orbitInspect3d: (dYaw, dPitch) => inspector3d.orbitBy(dYaw, dPitch),
+    getInspect3dState: () => (inspector3d.isOpen ? inspector3d.getCameraState() : null),
 
     labels() {
       return labelLayer.boxes();

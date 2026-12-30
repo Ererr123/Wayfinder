@@ -528,6 +528,68 @@ html[data-night] #sky-labels,
 html[data-night] #fatal { filter: url(#night-filter); }
 html[data-zen] #ui { visibility: hidden; }
 
+/* ── 3D Object Inspection ("Orbit") mode ─────────────────────────────────── */
+html[data-inspect] #sky-labels,
+html[data-inspect] #eyepiece-overlay,
+html[data-inspect] #ui > :not(#inspect-hud) { visibility: hidden; pointer-events: none; }
+.inspect-exit {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  min-height: 36px;
+  padding: 0 12px;
+}
+.inspect-card {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  width: min(320px, calc(100% - 24px));
+  padding: 12px 14px;
+}
+.inspect-title { font-size: 16px; font-weight: 600; line-height: 1.25; }
+.inspect-subtitle { font-size: 12px; margin-top: 2px; }
+.inspect-facts {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.inspect-fact {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+  font-size: 12px;
+}
+.inspect-fact dt { color: var(--ink-muted); flex-shrink: 0; }
+.inspect-fact dd { text-align: right; }
+.inspect-scale { font-size: 12px; margin-top: 8px; }
+.inspect-badge {
+  font-size: 11px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.inspect-controls {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-end;
+}
+.inspect-actions { display: flex; gap: 6px; }
+.inspect-btn { min-height: 30px; padding: 0 10px; font-size: 12px; }
+.inspect-hint { font-size: 11px; }
+@media (max-width: 599px) {
+  .inspect-card { left: 12px; right: 12px; bottom: 78px; width: auto; }
+  .inspect-controls { left: 12px; right: 12px; bottom: 12px; align-items: stretch; }
+  .inspect-actions { justify-content: space-between; }
+  .inspect-actions .inspect-btn { flex: 1; }
+  .inspect-hint { text-align: center; }
+}
+
 /* ── Tonight popover & Share dialog ──────────────────────────────────────── */
 #tonight {
   top: var(--top);

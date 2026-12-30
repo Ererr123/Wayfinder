@@ -64,6 +64,7 @@ export function viewThrough(w, fov, aspect, nx, ny, nearAlt, out) {
 
 // motion: { reduced, frozen }, read live; either one removes all easing and inertia.
 export function createCameraController({ canvas, camera, motion, onTap }) {
+  let enabled = true;
   let az = 180;
   let alt = 25;
   let fov = 70;
@@ -144,6 +145,16 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
       else unfollow();
     },
     get following() { return followed !== null; },
+    setEnabled(on) {
+      enabled = Boolean(on);
+      if (!enabled) {
+        pointers[0].id = null;
+        pointers[1].id = null;
+        canvas.classList.remove('dragging');
+        vx = vy = 0;
+        fovTarget = null;
+      }
+    },
     panBy(dAzDeg, dAltDeg) {
       if (!Number.isFinite(dAzDeg) || !Number.isFinite(dAltDeg)) return;
       stop();
@@ -287,7 +298,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0) return;
+    if (!enabled || e.button !== 0) return;
     const slot = pointers.find((p) => p.id === null);
     if (!slot) return;
     // A press may be a tap, which must not break off a flight to a followed object.
@@ -310,6 +321,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   });
 
   canvas.addEventListener('pointermove', (e) => {
+    if (!enabled) return;
     const slot = pointers.find((p) => p.id === e.pointerId);
     if (!slot) return;
     const dx = e.clientX - slot.x;
@@ -341,6 +353,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   });
 
   canvas.addEventListener('pointerup', (e) => {
+    if (!enabled) return;
     const single = count() === 1;
     if (single && moved) fling(e.timeStamp);
     const x = e.clientX, y = e.clientY;
@@ -359,6 +372,7 @@ export function createCameraController({ canvas, camera, motion, onTap }) {
   canvas.addEventListener('lostpointercapture', release);
 
   canvas.addEventListener('wheel', (e) => {
+    if (!enabled) return;
     e.preventDefault(); // keeps trackpad pinch from zooming the page
     const px = e.deltaMode === 1 ? e.deltaY * WHEEL_LINE_PX : e.deltaY;
     if (!Number.isFinite(px) || px === 0) return; // a sideways scroll is not a zoom

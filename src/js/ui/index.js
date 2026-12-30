@@ -1,12 +1,14 @@
 // Single boundary between the composition root and the interface.
 import { formatCoordLabel, parseCoordinates } from '../astro/coords.js';
 import { vecToRaDec } from '../astro/frames.js';
+import { autoEnterFovFor, buildInspectParams } from '../astro/inspect-params.js';
 import { formatSeparation } from '../astro/separation.js';
 import { createTimeModes } from '../astro/time-modes.js';
 import { DEFAULT_SETTINGS, updateSettings } from '../state/settings.js';
 import { el, setText } from './dom.js';
 import { createEyepieceOverlay } from './eyepiece.js';
 import { initHelp } from './help.js';
+import { createInspectHud } from './inspect-hud.js';
 import { initInspector } from './inspector.js';
 import { initLayers } from './layers.js';
 import { initLocation } from './location.js';
@@ -77,6 +79,7 @@ function installNightFilter() {
 export function initUi(ctx) {
   const {
     store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris, pinSource,
+    smallBodies, dsoSource,
   } = ctx;
   const root = document.getElementById('ui');
   const page = document.documentElement;
@@ -256,6 +259,68 @@ export function initUi(ctx) {
     });
   }
 
+  // ── 3D Object Inspection ("Orbit") mode ───────────────────────────────────
+  let autoEnterBlockedKey = null;
+  let lastCamFov = view.camera.getView(view0).fov;
+
+  const inspectHud = createInspectHud({
+    root,
+    onExit: () => exitInspect3d(),
+    onReset: () => view.resetInspect3d?.(),
+    onToggleRotate: () => {
+      const next = !view.isInspect3dRotating?.();
+      view.setInspect3dRotate?.(next);
+      inspectHud.setRotating(next);
+    },
+  });
+
+  function enterInspect3d(selection) {
+    if (!selection || !view.openInspect3d) return false;
+    const dsoEntry = selection.kind === 'dso' ? dsoSource?.entry?.(selection.id) ?? null : null;
+    const params = buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry });
+    if (!params) return false;
+    overlays.close();
+    if (!view.openInspect3d(params)) return false;
+    page.toggleAttribute('data-inspect', true);
+    inspectHud.show(params, view.isInspect3dRotating?.() ?? true);
+    autoEnterBlockedKey = `${selection.kind}:${selection.id}`;
+    return true;
+  }
+
+  function exitInspect3d() {
+    if (!view.isInspect3dOpen?.()) return false;
+    view.closeInspect3d?.();
+    inspectHud.hide();
+    page.toggleAttribute('data-inspect', false);
+    const sel = store.get().selection;
+    autoEnterBlockedKey = sel ? `${sel.kind}:${sel.id}` : null;
+    lastCamFov = view.camera.getView(view0).fov;
+    return true;
+  }
+
+  function checkAutoEnterInspect() {
+    if (view.isInspect3dOpen?.()) return;
+    const sel = store.get().selection;
+    const curFov = view.camera.getView(view0).fov;
+    const zoomingIn = curFov < lastCamFov - 1e-6;
+    lastCamFov = curFov;
+    if (!sel) {
+      autoEnterBlockedKey = null;
+      return;
+    }
+    const key = `${sel.kind}:${sel.id}`;
+    const framing = objects.get(sel.kind)?.framingFov?.(sel.id);
+    const threshold = autoEnterFovFor(sel, framing);
+    if (threshold === null) return;
+    // Clear exit cooldown once the user zooms back out above the threshold.
+    if (curFov > threshold * 1.4 && autoEnterBlockedKey === key) {
+      autoEnterBlockedKey = null;
+    }
+    if (zoomingIn && curFov <= threshold && autoEnterBlockedKey !== key && !overlays.isModal() && !zen()) {
+      enterInspect3d(sel);
+    }
+  }
+
   inspectorApi = initInspector({
     root,
     store,
@@ -276,6 +341,7 @@ export function initUi(ctx) {
     onMeasure: measureFrom,
     getRulerStatus,
     onClearRuler: clearRuler,
+    onInspect3d: enterInspect3d,
   });
   initLayers({ root, opener: layersButton, store, overlays });
   initTonight({
@@ -417,8 +483,8 @@ export function initUi(ctx) {
   const help = initHelp({ root, overlays, shortcuts });
 
   // ── Keys ──────────────────────────────────────────────────────────────────
-  // A modal overlay owns the keyboard, and a hidden interface answers only to H and Esc.
-  const free = () => !overlays.isModal() && !zen();
+  // A modal overlay, hidden interface, or 3D inspect mode blocks sky shortcuts.
+  const free = () => !overlays.isModal() && !zen() && !view.isInspect3dOpen?.();
   const add = (keys, label, run, extra = {}) => shortcuts.add({ keys, label, run, when: free, ...extra });
   const search = () => overlays.open('palette');
 
@@ -426,7 +492,7 @@ export function initUi(ctx) {
   // Claimed in every state, or the browser's own search box opens over the app.
   shortcuts.add({
     keys: ['ctrl+k', 'meta+k'], label: 'Search', allowInField: true,
-    run: () => { if (!zen()) search(); },
+    run: () => { if (!zen() && !view.isInspect3dOpen?.()) search(); },
   });
   const step = { repeats: true };
   add(['ArrowLeft'], 'Look around', () => pan(-1, 0), step);
@@ -440,14 +506,22 @@ export function initUi(ctx) {
   add(['t'], 'Tonight', () => overlays.toggle('tonight'));
   add(['l'], 'Layers', () => overlays.toggle('layers'));
   add(['r'], 'Night vision', () => toggleSetting('nightVision'), { when: () => !overlays.isModal() });
-  add(['h'], 'Hide or show the interface', () => setZen(!zen()), { when: () => !overlays.isModal() });
+  add(['i'], 'Inspect selected object in 3D', () => {
+    if (view.isInspect3dOpen?.()) exitInspect3d();
+    else {
+      const sel = store.get().selection;
+      if (sel) enterInspect3d(sel);
+    }
+  }, { when: () => !overlays.isModal() && !zen() });
+  add(['h'], 'Hide or show the interface', () => setZen(!zen()), { when: () => !overlays.isModal() && !view.isInspect3dOpen?.() });
   add(['?'], 'Keyboard shortcuts', () => overlays.toggle('help'));
-  // One step per press: overlay, then hidden interface, then inspector.
+  // One step per press: 3D inspect, overlay, hidden interface, ruler, then inspector.
   shortcuts.add({
     keys: ['Escape'],
     label: 'Close',
     allowInField: true,
     run() {
+      if (exitInspect3d()) return;
       if (overlays.close()) return;
       if (zen()) setZen(false);
       else if (rulerAnchor) clearRuler();
@@ -469,13 +543,18 @@ export function initUi(ctx) {
 
   return {
     onTap() {
+      if (view.isInspect3dOpen?.()) return true;
       if (zen()) { setZen(false); return true; }
       return consumed;
     },
     measureWith,
+    enterInspect3d,
+    exitInspect3d,
     syncFrame() {
+      if (view.isInspect3dOpen?.()) return;
       syncEyepiece();
       if (rulerAnchor && rulerTarget) updateRuler();
+      checkAutoEnterInspect();
     },
     hasRulerAnchor: () => Boolean(rulerAnchor && !rulerTarget),
   };

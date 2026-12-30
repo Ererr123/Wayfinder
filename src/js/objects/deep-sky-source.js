@@ -137,6 +137,8 @@ export function createDeepSkySource(load) {
     // For the list of what is up tonight. Empty until ready() has resolved.
     all: () => [...entries.values()].map(({ o, pos }) => ({ id: o.id, name: labelOf(o), type: o.type, pos, obj: o })),
 
+    entry: (id) => entries.get(id)?.o ?? null,
+
     search: (query, limit = 8) => ready().then(() => find(query, limit)),
 
     title(id) {

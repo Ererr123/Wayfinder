@@ -1,0 +1,259 @@
+// Dedicated lazy 3D object inspection ("Orbit") scene rendered into the existing HDR post target.
+// Zero GPU/CPU overhead while closed; full geometry/material/texture disposal on exit or switch.
+import * as THREE from 'three';
+import { createBodyModel } from './models/body-model.js';
+import { createDsoModel } from './models/dso-model.js';
+import { createSmallBodyModel } from './models/small-body-model.js';
+import { createStarModel } from './models/star-model.js';
+import { createOrbitCamera } from './orbit-camera.js';
+
+const STARFIELD_COUNT = 1200;
+const STARFIELD_RADIUS = 180;
+
+function seededRand(seed) {
+  let s = (Math.floor(seed * 4294967295) >>> 0) || 0x9e3779b9;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Subtle distant background starfield so orbiting feels anchored in space without distracting.
+function createBackdropStars() {
+  const rand = seededRand(0.314159);
+  const pos = new Float32Array(STARFIELD_COUNT * 3);
+  const col = new Float32Array(STARFIELD_COUNT * 3);
+  const alpha = new Float32Array(STARFIELD_COUNT);
+
+  for (let i = 0; i < STARFIELD_COUNT; i++) {
+    const u = rand() * 2 - 1;
+    const phi = rand() * Math.PI * 2;
+    const s = Math.sqrt(Math.max(0, 1 - u * u));
+    pos[i * 3] = STARFIELD_RADIUS * s * Math.cos(phi);
+    pos[i * 3 + 1] = STARFIELD_RADIUS * u;
+    pos[i * 3 + 2] = STARFIELD_RADIUS * s * Math.sin(phi);
+
+    const tint = rand();
+    const bright = 0.08 + 0.34 * rand() ** 3.2;
+    alpha[i] = bright;
+    col[i * 3] = tint < 0.25 ? 0.85 : (tint > 0.78 ? 1.08 : 0.96);
+    col[i * 3 + 1] = tint < 0.25 ? 0.92 : (tint > 0.78 ? 0.96 : 0.98);
+    col[i * 3 + 2] = tint < 0.25 ? 1.12 : (tint > 0.78 ? 0.82 : 1.02);
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geometry.setAttribute('aColor', new THREE.BufferAttribute(col, 3));
+  geometry.setAttribute('aAlpha', new THREE.BufferAttribute(alpha, 1));
+
+  const material = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uPixelRatio: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aColor;
+      attribute float aAlpha;
+      uniform float uPixelRatio;
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vColor = aColor;
+        vAlpha = aAlpha;
+        gl_PointSize = (1.1 + 1.4 * aAlpha) * uPixelRatio;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+      varying float vAlpha;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float r2 = dot(c, c);
+        if (r2 > 0.25) discard;
+        float falloff = exp(-r2 * 18.0);
+        gl_FragColor = vec4(vColor * (vAlpha * falloff), 1.0);
+      }
+    `,
+  });
+
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  return {
+    object: points,
+    setPixelRatio(r) { material.uniforms.uPixelRatio.value = r; },
+    dispose() {
+      geometry.dispose();
+      material.dispose();
+    },
+  };
+}
+
+function cameraConfigFor(model) {
+  if (!model) return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
+  switch (model.type) {
+    case 'star':
+      return { defaultDist: 3.9, minDist: 1.65, maxDist: 11, yaw: 0.35, pitch: 0.14 };
+    case 'body': {
+      // Frame a dramatic 3/4 sunlit face instead of landing on the dark night side.
+      const ts = model.toSun;
+      const sunYaw = ts && Math.hypot(ts[0], ts[2]) > 1e-4 ? Math.atan2(ts[0], ts[2]) + 0.52 : 0.45;
+      if (model.hasRings) return { defaultDist: 5.5, minDist: 1.8, maxDist: 16, yaw: sunYaw, pitch: 0.38 };
+      if (model.moons?.length) return { defaultDist: 5.4, minDist: 1.7, maxDist: 18, yaw: sunYaw, pitch: 0.22 };
+      return { defaultDist: 3.4, minDist: 1.45, maxDist: 10, yaw: sunYaw, pitch: 0.18 };
+    }
+    case 'smallbody':
+      if (model.isComet) return { defaultDist: 6.4, minDist: 1.35, maxDist: 18, yaw: 0.92, pitch: 0.28 };
+      return { defaultDist: 2.55, minDist: 1.15, maxDist: 8, yaw: 0.55, pitch: 0.24 };
+    case 'dso':
+      if (model.dsoType === 'spiral' || model.dsoType === 'lenticular') {
+        return { defaultDist: 6.8, minDist: 1.4, maxDist: 18, yaw: 0.45, pitch: 0.42 };
+      }
+      if (model.dsoType === 'planetary' || model.dsoType === 'remnant') {
+        return { defaultDist: 4.5, minDist: 1.2, maxDist: 14, yaw: 0.40, pitch: 0.24 };
+      }
+      return { defaultDist: 5.8, minDist: 1.35, maxDist: 18, yaw: 0.45, pitch: 0.24 };
+    default:
+      return { defaultDist: 4.2, minDist: 1.5, maxDist: 14, yaw: 0.45, pitch: 0.22 };
+  }
+}
+
+function buildModel(model) {
+  switch (model?.type) {
+    case 'star': return createStarModel(model);
+    case 'body': return createBodyModel(model);
+    case 'smallbody': return createSmallBodyModel(model);
+    case 'dso': return createDsoModel(model);
+    default: return null;
+  }
+}
+
+export function createInspector3d({ motion } = {}) {
+  const camera = new THREE.PerspectiveCamera(42, 1, 0.05, 500);
+  const orbit = createOrbitCamera({ camera, motion });
+
+  let scene = null;
+  let backdrop = null;
+  let activeModel = null;
+  let activeParams = null;
+  let width = 1;
+  let height = 1;
+  let pixelRatio = 1;
+  let detachEvents = null;
+
+  function clearModel() {
+    if (activeModel) {
+      scene?.remove(activeModel.group);
+      activeModel.dispose();
+      activeModel = null;
+    }
+    activeParams = null;
+  }
+
+  function ensureScene() {
+    if (scene) return;
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x000000);
+    backdrop = createBackdropStars();
+    backdrop.setPixelRatio(pixelRatio);
+    scene.add(backdrop.object);
+  }
+
+  function open(params) {
+    if (!params?.model) return false;
+    const built = buildModel(params.model);
+    if (!built) return false;
+
+    ensureScene();
+    clearModel();
+
+    activeModel = built;
+    activeParams = params;
+    scene.add(built.group);
+
+    const cfg = cameraConfigFor(params.model);
+    orbit.configure({
+      ...cfg,
+      autoRotate: !motion?.reduced,
+    });
+    orbit.update(0);
+    camera.aspect = width / Math.max(1, height);
+    camera.updateProjectionMatrix();
+    return true;
+  }
+
+  function close() {
+    detachEvents?.();
+    detachEvents = null;
+    clearModel();
+    if (backdrop) {
+      scene?.remove(backdrop.object);
+      backdrop.dispose();
+      backdrop = null;
+    }
+    scene = null;
+  }
+
+  return {
+    get isOpen() { return activeModel !== null; },
+    get params() { return activeParams; },
+
+    open,
+    close,
+
+    attachEvents(canvas) {
+      detachEvents?.();
+      detachEvents = canvas ? orbit.attachEvents(canvas) : null;
+      return detachEvents;
+    },
+
+    resize(w, h, dpr = 1) {
+      width = Math.max(1, w || 1);
+      height = Math.max(1, h || 1);
+      pixelRatio = dpr || 1;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      backdrop?.setPixelRatio(pixelRatio);
+    },
+
+    reset() {
+      orbit.reset();
+    },
+
+    setAutoRotate(on) {
+      orbit.setAutoRotate(Boolean(on));
+    },
+
+    isAutoRotating() {
+      return orbit.getState().autoRotate;
+    },
+
+    orbitBy(dYaw, dPitch) {
+      orbit.orbitBy(dYaw, dPitch);
+      orbit.update(0);
+    },
+
+    zoomBy(factor) {
+      orbit.zoomBy(factor);
+      orbit.update(0);
+    },
+
+    getCameraState() {
+      return orbit.getState();
+    },
+
+    render(dtMs, renderer, postTarget) {
+      if (!scene || !activeModel) return false;
+      const animDt = motion?.frozen ? 0 : Math.min(0.05, Math.max(0, (dtMs || 0) / 1000));
+      const orbitDt = motion?.frozen ? 0 : animDt;
+      orbit.update(orbitDt);
+      activeModel.update(animDt);
+      renderer.setRenderTarget(postTarget);
+      renderer.render(scene, camera);
+      return true;
+    },
+  };
+}
