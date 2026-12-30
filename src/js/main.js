@@ -4,6 +4,7 @@ import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
 import { createSmallBodies } from './astro/small-bodies.js';
 import { loadStarCatalog } from './data/star-catalog.js';
+import { loadMoonsCatalog } from './data/systems.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
 import { createDeepSkySource } from './objects/deep-sky-source.js';
@@ -283,6 +284,7 @@ async function init() {
   let markReady;
   let dsoReady = null;
   let exoReady = null;
+  let moonsReady = null;
   function startDeepSkyLoad() {
     dsoReady ??= dsoSource.ready().catch((err) => {
       console.warn(err);
@@ -297,6 +299,13 @@ async function init() {
     });
     return exoReady;
   }
+  function startMoonsLoad() {
+    moonsReady ??= loadMoonsCatalog(import.meta.env.BASE_URL).catch((err) => {
+      console.warn(err);
+      moonsReady = null;
+    });
+    return moonsReady;
+  }
   const ready = new Promise((resolve) => { markReady = resolve; });
   if (url.test) {
     installTestHook({
@@ -308,6 +317,7 @@ async function init() {
     if (store.get().settings.boundaries) maybeLoadBoundaries();
     startDeepSkyLoad();
     startExoplanetLoad();
+    startMoonsLoad();
   }
 
   function frame(timestampMs) {
@@ -324,11 +334,13 @@ async function init() {
         maybeLoadBoundaries();
         startDeepSkyLoad();
         startExoplanetLoad();
+        startMoonsLoad();
       } else if (url.test) {
         const waits = [];
         if (boundariesPromise) waits.push(boundariesPromise);
         if (dsoReady) waits.push(dsoReady);
         if (exoReady) waits.push(exoReady);
+        if (moonsReady) waits.push(moonsReady);
         if (waits.length) {
           Promise.allSettled(waits).then(() => markReady({ catalogReadyMs, firstFrameMs }));
         } else {

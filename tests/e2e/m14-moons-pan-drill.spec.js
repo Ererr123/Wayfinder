@@ -15,21 +15,34 @@ async function waitFrames(page, n = 6) {
 test('M14 Saturn 11 moons, camera pan, Titan drill-down, Solar System->Earth drill, and 51 Peg Space tab', async ({ page }) => {
   await open(page, { t: '2032-01-15T06:00:00Z', lat: 40, lon: -105, az: 180, alt: 40, fov: 60 });
 
-  // 1. Saturn Moons: all 11 moons + labels + honest note!
+  // 1. Saturn Moons: ALL 291 confirmed moons (major + inclined 3D irregular clouds)!
   expect(await page.evaluate(() => window.__wayfinder.inspect3d.open('body', 'saturn'))).toBe(true);
   await page.click('#inspect-view-moons');
   await waitFrames(page, 6);
   const satNote = await page.locator('#inspect-note').innerText();
-  expect(satNote).toContain('All 9 classical/major');
+  expect(satNote).toContain('All confirmed Saturnian moons');
   const satTargets = await page.evaluate(() => window.__wayfinder.inspect3d.targets());
-  expect(satTargets.length).toBe(11);
+  expect(satTargets.length).toBeGreaterThanOrEqual(250);
   expect(satTargets.some((t) => t.name === 'Mimas')).toBe(true);
   expect(satTargets.some((t) => t.name === 'Hyperion')).toBe(true);
   expect(satTargets.some((t) => t.name === 'Phoebe')).toBe(true);
   const labels = await page.locator('#inspect-labels').innerText();
   expect(labels).toContain('Titan');
   expect(labels).toContain('Rhea');
-  await page.screenshot({ path: join(shots, 'm14-saturn-11-moons.png') });
+  await page.screenshot({ path: join(shots, 'm15-saturn-291-moons.png') });
+
+  // 1b. Jupiter Moons: ALL 107 confirmed Jovian moons!
+  expect(await page.evaluate(() => window.__wayfinder.inspect3d.open('body', 'jupiter'))).toBe(true);
+  await page.click('#inspect-view-moons');
+  await waitFrames(page, 6);
+  const jupTargets = await page.evaluate(() => window.__wayfinder.inspect3d.targets());
+  expect(jupTargets.length).toBeGreaterThanOrEqual(100);
+  await page.screenshot({ path: join(shots, 'm15-jupiter-107-moons.png') });
+
+  // Re-open Saturn moons for Titan drill test
+  expect(await page.evaluate(() => window.__wayfinder.inspect3d.open('body', 'saturn'))).toBe(true);
+  await page.click('#inspect-view-moons');
+  await waitFrames(page, 5);
 
   // 2. Focus Titan inside Saturn Moons -> Open Titan full 3D globe -> Back to Saturn!
   const titanIdx = satTargets.findIndex((t) => t.name === 'Titan');

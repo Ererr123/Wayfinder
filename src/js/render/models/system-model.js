@@ -43,20 +43,42 @@ const NOISE_GLSL = /* glsl */ `
   }
 `;
 
-function buildOrbitEllipse(a, ecc, segs = 128) {
+function buildOrbitEllipse(a, ecc, segs = 128, inclRad = 0, ascNodeRad = 0) {
   const e = clamp(Number.isFinite(ecc) ? ecc : 0, 0, 0.85);
   const b = a * Math.sqrt(Math.max(0.05, 1 - e * e));
   const c = a * e;
+  const ci = Math.cos(inclRad);
+  const si = Math.sin(inclRad);
+  const cn = Math.cos(ascNodeRad);
+  const sn = Math.sin(ascNodeRad);
   const pts = new Float32Array(segs * 3);
   for (let i = 0; i < segs; i++) {
     const th = (i / segs) * TAU;
-    pts[i * 3] = Math.cos(th) * a - c;
-    pts[i * 3 + 1] = 0;
-    pts[i * 3 + 2] = Math.sin(th) * b;
+    const ox = Math.cos(th) * a - c;
+    const oz = Math.sin(th) * b;
+    // Tilt by inclination then rotate by ascending node for true 3D irregular moon shells!
+    const tx = ox;
+    const ty = oz * si;
+    const tz = oz * ci;
+    pts[i * 3] = tx * cn - tz * sn;
+    pts[i * 3 + 1] = ty;
+    pts[i * 3 + 2] = tx * sn + tz * cn;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
   return g;
+}
+
+function positionOnOrbit(out, a, ecc, angle, inclRad = 0, ascNodeRad = 0) {
+  const b = a * Math.sqrt(Math.max(0.05, 1 - ecc * ecc));
+  const c = a * ecc;
+  const ox = Math.cos(angle) * a - c;
+  const oz = Math.sin(angle) * b;
+  const ty = oz * Math.sin(inclRad);
+  const tz = oz * Math.cos(inclRad);
+  const cn = Math.cos(ascNodeRad);
+  const sn = Math.sin(ascNodeRad);
+  out.set(ox * cn - tz * sn, ty, ox * sn + tz * cn);
 }
 
 // High-detail real CC BY 4.0 textured Solar System planet inside the orrery
@@ -625,37 +647,61 @@ function buildPlanetMoons(params, track) {
     isNamed: true,
   });
 
+  const sharedMinorGeom = new THREE.SphereGeometry(0.048, 8, 6);
+  const minorMatPro = new THREE.MeshBasicMaterial({ color: 0x9aa4b2 });
+  const minorMatRetro = new THREE.MeshBasicMaterial({ color: 0x7b96b8 });
+  track(sharedMinorGeom, minorMatPro);
+  track(sharedMinorGeom, minorMatRetro);
+
   for (let i = 0; i < moonList.length; i++) {
     const m = moonList[i];
+    const isMajor = m.isMajor !== false;
     const r = m.orbitRadiiHost ?? (2.0 + i * 0.75);
     if (r > maxOrbit) maxOrbit = r;
-    const moonR = clamp(0.06 + 0.08 * Math.sqrt((m.radiusKm ?? 1000) / Math.max(hostEqKm, 1000)), 0.075, 0.22);
+    const incl = m.inclRad ?? 0;
+    const asc = m.ascNodeRad ?? 0;
 
-    const og = buildOrbitEllipse(r, 0, 96);
+    // Show crisp orbit lines for major moons; keep minor moonlet orbits hidden until clicked/focused!
+    const og = buildOrbitEllipse(r, 0, isMajor ? 96 : 64, incl, asc);
+    const baseOp = isMajor ? 0.22 : 0.0;
     const om = new THREE.LineBasicMaterial({
-      color: 0xa8bcd2,
+      color: (m.periodDays ?? 1) < 0 ? 0x7aa2d0 : 0xa8bcd2,
       transparent: true,
-      opacity: 0.22,
+      opacity: baseOp,
       depthWrite: false,
     });
     track(og, om);
     const line = new THREE.LineLoop(og, om);
+    line.visible = isMajor;
     group.add(line);
 
-    const mesh = createMoonMesh(m, moonR, toSun, track);
+    let mesh;
+    if (isMajor) {
+      const moonR = clamp(0.06 + 0.08 * Math.sqrt((m.radiusKm ?? 1000) / Math.max(hostEqKm, 1000)), 0.075, 0.22);
+      mesh = createMoonMesh(m, moonR, toSun, track);
+    } else {
+      mesh = new THREE.Mesh(sharedMinorGeom, (m.periodDays ?? 1) < 0 ? minorMatRetro : minorMatPro);
+      const s = clamp(0.65 + Math.log10(Math.max(1, m.radiusKm ?? 1)) * 0.35, 0.65, 1.5);
+      mesh.scale.setScalar(s);
+    }
+
     const ang = Number.isFinite(m.angleRad) ? m.angleRad : (i * 1.9);
-    mesh.position.set(Math.cos(ang) * r, 0, Math.sin(ang) * r);
+    positionOnOrbit(mesh.position, r, 0, ang, incl, asc);
     group.add(mesh);
 
     const pDays = m.periodDays ?? 5;
     const sign = pDays < 0 ? -1 : 1;
-    const omega = sign * clamp(0.55 / Math.pow(Math.abs(pDays), 0.42), 0.05, 0.9);
-    orbiters.push({ mesh, r, angle: ang, omega });
+    const omega = sign * clamp(0.55 / Math.pow(Math.max(0.25, Math.abs(pDays)), 0.42), 0.025, 0.9);
+    orbiters.push({ mesh, r, angle: ang, omega, incl, asc });
 
     const facts = [
-      { label: 'Diameter', value: `${Math.round((m.radiusKm ?? 0) * 2).toLocaleString('en-US')} km` },
-      { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
+      { label: 'Diameter', value: `${((m.radiusKm ?? 0) * 2) >= 20 ? Math.round((m.radiusKm ?? 0) * 2).toLocaleString('en-US') : ((m.radiusKm ?? 0) * 2).toFixed(1)} km` },
+      { label: 'Orbital period', value: `${Math.abs(pDays).toFixed(Math.abs(pDays) >= 100 ? 1 : 2)} d${pDays < 0 ? ' (retrograde)' : ''}` },
     ];
+    if (Number.isFinite(m.smaKm)) facts.push({ label: 'Semi-major axis', value: `${Math.round(m.smaKm).toLocaleString('en-US')} km` });
+    if (m.discYear) facts.push({ label: 'Discovered', value: String(m.discYear) });
+    if (m.numeral) facts.push({ label: 'Designation', value: m.numeral });
+
     const hasNativeBody = ['moon', 'io', 'europa', 'ganymede', 'callisto'].includes(String(m.id).toLowerCase());
     const drillTarget = hasNativeBody
       ? { kind: 'body', id: String(m.id).toLowerCase() }
@@ -672,34 +718,37 @@ function buildPlanetMoons(params, track) {
       mesh,
       orbitLine: line,
       pos: mesh.position,
-      baseOpacity: om.opacity,
+      baseOpacity: baseOp,
+      isMinor: !isMajor,
       info: {
         kind: 'moon',
         name: m.name,
-        subtitle: `Natural satellite of ${params.hostName ?? params.bodyId}`,
+        subtitle: `${isMajor ? 'Major' : 'Irregular'} satellite of ${params.hostName ?? params.bodyId}`,
         facts,
         drillTarget,
         canOpenDetail: true,
       },
     });
-    labelEntries.push({
-      text: m.name,
-      pos: mesh.position,
-      priority: 60 + Math.min(35, Math.sqrt(m.radiusKm ?? 10)),
-      isNamed: true,
-    });
+    if (isMajor) {
+      labelEntries.push({
+        text: m.name,
+        pos: mesh.position,
+        priority: 60 + Math.min(35, Math.sqrt(m.radiusKm ?? 10)),
+        isNamed: true,
+      });
+    }
   }
 
   return {
     group,
-    maxRadius: maxOrbit + 0.8,
+    maxRadius: Math.min(maxOrbit + 0.8, 14.0),
     pickTargets,
     labelEntries,
     update(dt) {
       hostBody.update(dt);
       for (const o of orbiters) {
         o.angle += o.omega * dt;
-        o.mesh.position.set(Math.cos(o.angle) * o.r, 0, Math.sin(o.angle) * o.r);
+        positionOnOrbit(o.mesh.position, o.r, 0, o.angle, o.incl, o.asc);
       }
     },
     disposeExtra() {
@@ -721,9 +770,11 @@ export function createSystemModel(params = {}) {
   function highlightTarget(infoOrNull) {
     if (selectedTarget?.orbitLine) {
       selectedTarget.orbitLine.material.opacity = selectedTarget.baseOpacity;
+      if (selectedTarget.isMinor) selectedTarget.orbitLine.visible = false;
     }
     selectedTarget = infoOrNull;
     if (selectedTarget?.orbitLine) {
+      selectedTarget.orbitLine.visible = true;
       selectedTarget.orbitLine.material.opacity = 0.82;
     }
   }

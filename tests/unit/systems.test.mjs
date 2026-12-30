@@ -23,6 +23,14 @@ test('exoplanets.json contains full real NASA Exoplanet Archive snapshot', () =>
   const trappist = raw.hosts.find((h) => h.n === 'TRAPPIST-1');
   assert.ok(trappist, 'TRAPPIST-1 present');
   assert.equal(trappist.p.length, 7);
+
+  const moons = JSON.parse(readFileSync(join(ROOT, 'public/data/systems/moons.json'), 'utf8'));
+  assert.ok(moons.totalMoons >= 400, `expected >=400 moons, got ${moons.totalMoons}`);
+  assert.ok(moons.counts.jupiter >= 100, `expected >=100 Jupiter moons, got ${moons.counts.jupiter}`);
+  assert.ok(moons.counts.saturn >= 250, `expected >=250 Saturn moons, got ${moons.counts.saturn}`);
+  assert.ok(moons.counts.uranus >= 25, `expected >=25 Uranus moons, got ${moons.counts.uranus}`);
+  assert.ok(moons.counts.neptune >= 13, `expected >=13 Neptune moons, got ${moons.counts.neptune}`);
+  assert.equal(moons.counts.pluto, 5);
 });
 
 test('famous binaries and planetary moons are populated with real data', () => {

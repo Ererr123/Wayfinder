@@ -76,10 +76,10 @@ export const PLANET_MOONS = Object.freeze({
 export const MOON_CATALOG_NOTES = Object.freeze({
   earth: 'Earth\'s sole natural satellite.',
   mars: 'Both known Martian moons.',
-  jupiter: 'All 4 Galilean moons + Metis, Amalthea & Himalia (95+ tiny outer moonlets omitted for clarity).',
-  saturn: 'All 9 classical/major Saturnian moons + Pan & Janus (270+ tiny irregular moonlets omitted for clarity).',
-  uranus: 'All 5 major Uranian moons + Puck (22 tiny inner/outer moonlets omitted for clarity).',
-  neptune: 'Triton (retrograde), Proteus, Larissa & Nereid (tiny moonlets omitted for clarity).',
+  jupiter: 'All confirmed Jovian moons with published orbits (major + inclined outer groups).',
+  saturn: 'All confirmed Saturnian moons with published orbits (major + inclined outer groups).',
+  uranus: 'All confirmed Uranian moons with published orbits (major + outer irregulars).',
+  neptune: 'All confirmed Neptunian moons with published orbits (incl. retrograde Triton).',
   pluto: 'All 5 known moons of Pluto.',
 });
 
@@ -476,10 +476,98 @@ export function findBinaryByHip(hip) {
   return BINARIES_BY_HIP.get(hip) ?? null;
 }
 
+let moonsPromise = null;
+let moonsData = null;
+const fullMoonsByParent = new Map();
+
+function hashStr(s) {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return (h >>> 0) / 4294967296;
+}
+
+export function loadMoonsCatalog(baseUrl = '/') {
+  if (moonsData) return Promise.resolve(moonsData);
+  moonsPromise ??= fetch(`${baseUrl}data/systems/moons.json`)
+    .then((r) => {
+      if (!r.ok) throw new Error(`Moons catalog request failed: ${r.status}`);
+      return r.json();
+    })
+    .then((raw) => {
+      fullMoonsByParent.clear();
+      const planets = raw.planets ?? {};
+      for (const [parentId, rows] of Object.entries(planets)) {
+        const curated = new Map((PLANET_MOONS[parentId] ?? []).map((m) => [m.id, m]));
+        const majors = rows.filter((r) => r.m === 1 || curated.has(r.id));
+        const minors = rows.filter((r) => r.m !== 1 && !curated.has(r.id));
+        const maxMajorA = majors.reduce((acc, r) => Math.max(acc, r.a ?? 0), 1);
+        const minMinorA = minors.reduce((acc, r) => Math.min(acc, r.a ?? 1e12), 1e12);
+        const maxMinorA = minors.reduce((acc, r) => Math.max(acc, r.a ?? 0), minMinorA + 1);
+        const majorSpan = Math.max(
+          ...(PLANET_MOONS[parentId] ?? []).map((m) => m.orbitRadiiHost ?? 2.5),
+          3.8,
+        );
+
+        const list = rows.map((row) => {
+          const cur = curated.get(row.id);
+          const isMajor = Boolean(cur || row.m === 1);
+          const h = hashStr(`${parentId}:${row.id}`);
+          const h2 = hashStr(`${row.id}:inc`);
+          const isRetro = (row.p ?? 1) < 0;
+
+          let orbitRadiiHost;
+          let inclRad = 0;
+          if (cur) {
+            orbitRadiiHost = cur.orbitRadiiHost;
+            inclRad = row.id === 'phoebe' ? 0.32 : (row.id === 'triton' ? 0.36 : 0);
+          } else if (isMajor) {
+            const logRatio = Math.log10(Math.max(10, row.a)) / Math.log10(Math.max(100, maxMajorA));
+            orbitRadiiHost = 1.9 + logRatio * (majorSpan - 1.9);
+            inclRad = isRetro ? 0.25 : 0.04;
+          } else {
+            // Irregular outer moonlets sit cleanly outside the major moon plane in real log-ordered 3D shells!
+            const t = Math.log10(Math.max(1, row.a / Math.max(1, minMinorA)))
+              / Math.max(0.2, Math.log10(Math.max(10, maxMinorA / Math.max(1, minMinorA))));
+            orbitRadiiHost = majorSpan + 1.0 + t * (parentId === 'saturn' ? 6.8 : 5.4);
+            // Realistic inclination spread: irregular prograde (~0.18-0.65 rad) & retrograde (~0.25-0.85 rad)
+            inclRad = (h2 * 2 - 1) * (isRetro ? 0.78 : 0.48);
+          }
+
+          return {
+            id: row.id,
+            name: row.n,
+            orbitRadiiHost,
+            radiusKm: cur?.radiusKm ?? row.r ?? 2.0,
+            smaKm: row.a ?? null,
+            periodDays: cur?.periodDays ?? row.p ?? 30,
+            discYear: row.y ?? null,
+            numeral: row.num ?? null,
+            color: cur?.color ?? (isRetro ? 0x7c8698 : (h > 0.5 ? 0x9b968e : 0x868c96)),
+            angleRad: cur?.angleRad ?? (h * Math.PI * 2),
+            inclRad,
+            ascNodeRad: h2 * Math.PI * 2,
+            isMajor,
+          };
+        });
+        fullMoonsByParent.set(parentId, list);
+      }
+      moonsData = raw;
+      return raw;
+    })
+    .catch((err) => {
+      moonsPromise = null;
+      throw err;
+    });
+  return moonsPromise;
+}
+
 export function hasRealMoons(bodyId) {
-  return Boolean(PLANET_MOONS[bodyId]?.length);
+  return Boolean((fullMoonsByParent.get(bodyId) ?? PLANET_MOONS[bodyId])?.length);
 }
 
 export function getPlanetMoons(bodyId) {
-  return PLANET_MOONS[bodyId] ?? [];
+  return fullMoonsByParent.get(bodyId) ?? PLANET_MOONS[bodyId] ?? [];
 }

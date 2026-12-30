@@ -5,3 +5,10 @@ Citation: NASA Exoplanet Archive, IPAC/Caltech (DOI: 10.26133/NEA13)
 Data Policy: Publicly accessible scientific catalog for research and educational use.
 Reproduce: python scripts/data/build_exoplanets.py
 Snapshot: 4877 host systems, 6488 confirmed exoplanets (605 hosts / 857 planets cross-matched to HYG v4.2).
+
+Solar System Natural Satellites Catalog (moons.json)
+Source: https://en.wikipedia.org/wiki/List_of_natural_satellites
+Upstream data: NASA/JPL Solar System Dynamics, Minor Planet Center, Scott Sheppard.
+License: Creative Commons Attribution-ShareAlike 4.0 (CC BY-SA 4.0)
+Reproduce: python scripts/data/build_moons.py
+Snapshot: 448 confirmed moons ({'earth': 1, 'jupiter': 107, 'mars': 2, 'neptune': 13, 'pluto': 5, 'saturn': 291, 'uranus': 29}).
