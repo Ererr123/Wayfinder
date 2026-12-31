@@ -7,12 +7,16 @@
 //   - Planetary moons use rich cratered/volcanic/icy/hazy procedural shaders (Titan, Enceladus, Europa, Io...)!
 import * as THREE from 'three';
 import { moonFacts } from '../../data/systems.js';
-import { BODY_TEXTURE_FILES, getTexture } from '../texture-cache.js';
+import { BODY_TEXTURE_FILES, resolveBodyMapFile, tryGetTexture } from '../texture-cache.js';
 import { createBodyModel } from './body-model.js';
 import { createStarModel } from './star-model.js';
 
 const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
 const TAU = Math.PI * 2;
+const DEG = Math.PI / 180;
+const SATURN_RING_IN_R = 1.239;   // C ring inner / Saturn eq radius (74658 / 60268)
+const SATURN_RING_OUT_R = 2.270;  // A ring outer / Saturn eq radius (136780 / 60268)
+const FEATURED_SMALL_BODY_IDS = new Set(['ceres', 'vesta', 'pallas', 'juno', '1p', '67p', 'c2020f3']);
 
 const NOISE_GLSL = /* glsl */ `
   float sHash31(vec3 p) {
@@ -44,54 +48,135 @@ const NOISE_GLSL = /* glsl */ `
   }
 `;
 
-function buildOrbitEllipse(a, ecc, segs = 128, inclRad = 0, ascNodeRad = 0) {
-  const e = clamp(Number.isFinite(ecc) ? ecc : 0, 0, 0.85);
-  const b = a * Math.sqrt(Math.max(0.05, 1 - e * e));
-  const c = a * e;
+function solveKepler(M, ecc) {
+  let E = M;
+  for (let k = 0; k < 5; k++) {
+    E -= (E - ecc * Math.sin(E) - M) / Math.max(1e-4, 1 - ecc * Math.cos(E));
+  }
+  return E;
+}
+
+// 3D Campbell orbital orientation R_y(node) * R_x(incl) * R_y(omega) in Y-up orrery coordinates.
+function projectOrbit3D(out, a, ecc, E, inclRad = 0, nodeRad = 0, omegaRad = 0) {
+  const e = clamp(Number.isFinite(ecc) ? ecc : 0, 0, 0.92);
+  const b = a * Math.sqrt(Math.max(0.02, 1 - e * e));
+  const ox = Math.cos(E) * a - a * e;
+  const oz = Math.sin(E) * b;
+  const cw = Math.cos(omegaRad);
+  const sw = Math.sin(omegaRad);
+  const x1 = ox * cw - oz * sw;
+  const z1 = ox * sw + oz * cw;
   const ci = Math.cos(inclRad);
   const si = Math.sin(inclRad);
-  const cn = Math.cos(ascNodeRad);
-  const sn = Math.sin(ascNodeRad);
+  const ty = z1 * si;
+  const tz = z1 * ci;
+  const cn = Math.cos(nodeRad);
+  const sn = Math.sin(nodeRad);
+  out.set(x1 * cn - tz * sn, ty, x1 * sn + tz * cn);
+}
+
+function buildOrbitEllipse(a, ecc, segs = 128, inclRad = 0, ascNodeRad = 0, omegaRad = 0) {
+  const e = clamp(Number.isFinite(ecc) ? ecc : 0, 0, 0.92);
   const pts = new Float32Array(segs * 3);
+  const tmp = new THREE.Vector3();
   for (let i = 0; i < segs; i++) {
     const th = (i / segs) * TAU;
-    const ox = Math.cos(th) * a - c;
-    const oz = Math.sin(th) * b;
-    // Tilt by inclination then rotate by ascending node for true 3D irregular moon shells!
-    const tx = ox;
-    const ty = oz * si;
-    const tz = oz * ci;
-    pts[i * 3] = tx * cn - tz * sn;
-    pts[i * 3 + 1] = ty;
-    pts[i * 3 + 2] = tx * sn + tz * cn;
+    projectOrbit3D(tmp, a, e, th, inclRad, ascNodeRad, omegaRad);
+    pts[i * 3] = tmp.x;
+    pts[i * 3 + 1] = tmp.y;
+    pts[i * 3 + 2] = tmp.z;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
   return g;
 }
 
-function positionOnOrbit(out, a, ecc, angle, inclRad = 0, ascNodeRad = 0) {
-  const b = a * Math.sqrt(Math.max(0.05, 1 - ecc * ecc));
-  const c = a * ecc;
-  const ox = Math.cos(angle) * a - c;
-  const oz = Math.sin(angle) * b;
-  const ty = oz * Math.sin(inclRad);
-  const tz = oz * Math.cos(inclRad);
-  const cn = Math.cos(ascNodeRad);
-  const sn = Math.sin(ascNodeRad);
-  out.set(ox * cn - tz * sn, ty, ox * sn + tz * cn);
+function positionOnOrbit(out, a, ecc, angle, inclRad = 0, ascNodeRad = 0, omegaRad = 0) {
+  projectOrbit3D(out, a, ecc, angle, inclRad, ascNodeRad, omegaRad);
+}
+
+// Build a subtle log-compressed heliocentric small-body orbit (closed ellipse or open parabolic arc).
+function buildSmallBodyOrbitLine(sb, mapAu, maxDisplayR, track) {
+  const set = sb.sets?.[0] ?? sb;
+  const e = Number.isFinite(set.e) ? set.e : (Number.isFinite(set.ecc) ? set.ecc : NaN);
+  const q = Number.isFinite(set.q) ? set.q : (
+    Number.isFinite(set.smaAu) && Number.isFinite(e) && e < 1 ? set.smaAu * (1 - e)
+      : (Number.isFinite(set.a) && Number.isFinite(e) && e < 1 ? set.a * (1 - e) : NaN)
+  );
+  if (!Number.isFinite(e) || e < 0 || !Number.isFinite(q) || q <= 0) return null;
+
+  const incl = (Number.isFinite(set.i) ? set.i : (Number.isFinite(set.inclDeg) ? set.inclDeg : 0)) * DEG;
+  const node = (Number.isFinite(set.node) ? set.node : (Number.isFinite(set.nodeDeg) ? set.nodeDeg : 0)) * DEG;
+  const peri = (Number.isFinite(set.peri) ? set.peri : (Number.isFinite(set.omegaDeg) ? set.omegaDeg : 0)) * DEG;
+  const cw = Math.cos(peri);
+  const sw = Math.sin(peri);
+  const co = Math.cos(node);
+  const so = Math.sin(node);
+  const ci = Math.cos(incl);
+  const si = Math.sin(incl);
+
+  const p = q * (1 + e);
+  const isClosed = e < 0.96;
+  const rCapAu = 48;
+  const maxCos = isClosed ? -1 : clamp((p / rCapAu - 1) / Math.max(e, 1e-4), -0.9999, 0.9999);
+  const maxNu = isClosed ? Math.PI : Math.acos(maxCos);
+  const segs = isClosed ? 128 : 96;
+  const pts = new Float32Array((segs + (isClosed ? 0 : 1)) * 3);
+  const count = isClosed ? segs : segs + 1;
+
+  for (let s = 0; s < count; s++) {
+    const nu = isClosed ? (s / segs) * TAU : -maxNu + (s / segs) * (2 * maxNu);
+    const denom = 1 + e * Math.cos(nu);
+    if (denom <= 1e-4) continue;
+    const rAu = Math.min(rCapAu, p / denom);
+    const px = rAu * Math.cos(nu);
+    const py = rAu * Math.sin(nu);
+    // Standard J2000 ecliptic rotation (matches two-body.js elementsToEcliptic) -> Three.js Y-up (x, z, -y).
+    const x1 = px * cw - py * sw;
+    const y1 = px * sw + py * cw;
+    const xE = x1 * co - y1 * ci * so;
+    const yE = x1 * so + y1 * ci * co;
+    const zE = y1 * si;
+    const rDisp = clamp(mapAu(rAu), 1.05, maxDisplayR);
+    const scale = rDisp / Math.max(rAu, 1e-6);
+    pts[s * 3] = xE * scale;
+    pts[s * 3 + 1] = zE * scale;
+    pts[s * 3 + 2] = -yE * scale;
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+  const isComet = sb.type === 'comet' || e > 0.5;
+  const m = new THREE.LineDashedMaterial({
+    color: isComet ? 0x7aa4cc : 0xb8a88e,
+    transparent: true,
+    opacity: isComet ? 0.16 : 0.18,
+    dashSize: isComet ? 0.16 : 0.22,
+    gapSize: isComet ? 0.16 : 0.14,
+    depthWrite: false,
+  });
+  track(g, m);
+  const line = isClosed ? new THREE.LineLoop(g, m) : new THREE.Line(g, m);
+  line.computeLineDistances();
+  line.name = `small-body-orbit:${sb.id ?? 'body'}`;
+  return line;
 }
 
 // High-detail real CC BY 4.0 textured Solar System planet inside the orrery
 function createOrreryPlanet(p, rad, track) {
   const files = BODY_TEXTURE_FILES[p.id];
+  const mapFile = resolveBodyMapFile(p.id);
+  const mapTex = mapFile ? tryGetTexture(mapFile, { srgb: true, repeat: true }) : null;
   const g = new THREE.SphereGeometry(rad, 40, 28);
   const grp = new THREE.Group();
+  const tiltGroup = new THREE.Group();
+  if (p.hasRings) tiltGroup.rotation.z = -0.4665; // Saturn's 26.73° obliquity
+  grp.add(tiltGroup);
 
-  if (files?.map) {
-    const mapTex = getTexture(files.map, { srgb: true, repeat: true });
-    const nightTex = files.night ? getTexture(files.night, { srgb: true, repeat: true }) : null;
-    const specTex = files.specular ? getTexture(files.specular, { srgb: false, repeat: true }) : null;
+  if (mapTex) {
+    const nightTex = files?.night ? tryGetTexture(files.night, { srgb: true, repeat: true }) : null;
+    const specTex = files?.specular ? tryGetTexture(files.specular, { srgb: false, repeat: true }) : null;
+    const ringTex = p.hasRings ? tryGetTexture(files?.ring ?? 'saturn_ring.png', { srgb: true, repeat: false }) : null;
     const m = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: mapTex },
@@ -99,16 +184,29 @@ function createOrreryPlanet(p, rad, track) {
         uHasNight: { value: nightTex ? 1 : 0 },
         uSpec: { value: specTex },
         uHasSpec: { value: specTex ? 1 : 0 },
+        uRingTex: { value: ringTex },
+        uHasRingTex: { value: ringTex ? 1 : 0 },
+        uHasRings: { value: p.hasRings ? 1 : 0 },
+        uRad: { value: rad },
       },
       vertexShader: /* glsl */ `
+        uniform float uRad;
         varying vec2 vUv;
         varying vec3 vWP;
         varying vec3 vNW;
+        varying vec3 vPosLocal;
+        varying vec3 vSunLocal;
         void main() {
           vUv = uv;
+          vPosLocal = position / max(uRad, 1e-4);
           vec4 wp = modelMatrix * vec4(position, 1.0);
           vWP = wp.xyz;
           vNW = normalize(mat3(modelMatrix) * normal);
+          vec3 c0 = normalize(modelMatrix[0].xyz);
+          vec3 c1 = normalize(modelMatrix[1].xyz);
+          vec3 c2 = normalize(modelMatrix[2].xyz);
+          vec3 wToSun = -wp.xyz;
+          vSunLocal = normalize(vec3(dot(c0, wToSun), dot(c1, wToSun), dot(c2, wToSun)));
           gl_Position = projectionMatrix * viewMatrix * wp;
         }
       `,
@@ -118,9 +216,14 @@ function createOrreryPlanet(p, rad, track) {
         uniform float uHasNight;
         uniform sampler2D uSpec;
         uniform float uHasSpec;
+        uniform sampler2D uRingTex;
+        uniform float uHasRingTex;
+        uniform float uHasRings;
         varying vec2 vUv;
         varying vec3 vWP;
         varying vec3 vNW;
+        varying vec3 vPosLocal;
+        varying vec3 vSunLocal;
         void main() {
           vec3 N = normalize(vNW);
           vec3 L = normalize(-vWP);
@@ -128,6 +231,28 @@ function createOrreryPlanet(p, rad, track) {
           float ndl = dot(N, L);
           float diff = max(0.0, ndl);
           vec3 alb = texture2D(uMap, vUv).rgb;
+          // Real Saturn ring shadow cast onto the cloud deck (modulated by ring opacity & Cassini division).
+          if (uHasRings > 0.5 && abs(vSunLocal.y) > 1e-4) {
+            float tS = -vPosLocal.y / vSunLocal.y;
+            if (tS > 0.0) {
+              vec3 pHit = vPosLocal + tS * vSunLocal;
+              float rr = length(pHit.xz);
+              float ru = (rr - ${SATURN_RING_IN_R.toFixed(4)}) / ${(SATURN_RING_OUT_R - SATURN_RING_IN_R).toFixed(4)};
+              if (ru >= 0.0 && ru <= 1.0) {
+                float rOp = 0.0;
+                if (uHasRingTex > 0.5) {
+                  float a0 = texture2D(uRingTex, vec2(clamp(ru - 0.005, 0.0, 1.0), 0.5)).a;
+                  float a1 = texture2D(uRingTex, vec2(ru, 0.5)).a;
+                  float a2 = texture2D(uRingTex, vec2(clamp(ru + 0.005, 0.0, 1.0), 0.5)).a;
+                  rOp = 0.25 * a0 + 0.5 * a1 + 0.25 * a2;
+                } else {
+                  float cassini = 1.0 - smoothstep(0.66, 0.70, ru) * (1.0 - smoothstep(0.71, 0.75, ru));
+                  rOp = 0.85 * cassini * smoothstep(0.0, 0.15, ru) * (1.0 - smoothstep(0.95, 1.0, ru));
+                }
+                diff *= (1.0 - 0.82 * rOp);
+              }
+            }
+          }
           vec3 col = alb * (0.14 + 1.12 * diff);
           if (uHasSpec > 0.5 && diff > 0.0) {
             float ocean = texture2D(uSpec, vUv).r;
@@ -148,46 +273,86 @@ function createOrreryPlanet(p, rad, track) {
     });
     track(g, m);
     const mesh = new THREE.Mesh(g, m);
-    grp.add(mesh);
+    tiltGroup.add(mesh);
 
-    if (files.clouds) {
-      const cTex = getTexture(files.clouds, { srgb: true, repeat: true });
-      const cg = new THREE.SphereGeometry(rad * 1.022, 32, 22);
-      const cm = new THREE.MeshBasicMaterial({
-        map: cTex,
-        transparent: true,
-        opacity: p.id === 'venus' ? 0.72 : 0.45,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      track(cg, cm);
-      grp.add(new THREE.Mesh(cg, cm));
+    if (files?.clouds) {
+      const cTex = tryGetTexture(files.clouds, { srgb: true, repeat: true });
+      if (cTex) {
+        const cg = new THREE.SphereGeometry(rad * 1.022, 32, 22);
+        const cm = new THREE.MeshBasicMaterial({
+          map: cTex,
+          transparent: true,
+          opacity: p.id === 'venus' ? 0.72 : 0.45,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        track(cg, cm);
+        tiltGroup.add(new THREE.Mesh(cg, cm));
+      }
     }
 
     if (p.hasRings) {
-      const rg = new THREE.RingGeometry(rad * 1.32, rad * 2.38, 72);
-      // Map radial UV cleanly onto 1D ring texture
-      const uv = rg.attributes.uv;
-      const pos = rg.attributes.position;
-      for (let i = 0; i < uv.count; i++) {
-        const rr = Math.hypot(pos.getX(i), pos.getY(i));
-        const t = clamp((rr - rad * 1.32) / (rad * 1.06), 0, 1);
-        uv.setXY(i, t, 0.5);
-      }
+      const rIn = rad * SATURN_RING_IN_R;
+      const rOut = rad * SATURN_RING_OUT_R;
+      const rg = new THREE.RingGeometry(rIn, rOut, 84);
       rg.rotateX(-Math.PI * 0.5);
-      const rTex = files.ring ? getTexture(files.ring, { srgb: true, repeat: false }) : null;
-      const rm = new THREE.MeshBasicMaterial({
-        map: rTex,
-        color: rTex ? 0xffffff : 0xdccaa2,
+      const rm = new THREE.ShaderMaterial({
+        uniforms: {
+          uRingTex: { value: ringTex },
+          uHasRingTex: { value: ringTex ? 1 : 0 },
+          uRad: { value: rad },
+        },
+        vertexShader: /* glsl */ `
+          uniform float uRad;
+          varying vec3 vPosLocal;
+          varying vec3 vSunLocal;
+          void main() {
+            vPosLocal = position / max(uRad, 1e-4);
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vec3 c0 = normalize(modelMatrix[0].xyz);
+            vec3 c1 = normalize(modelMatrix[1].xyz);
+            vec3 c2 = normalize(modelMatrix[2].xyz);
+            vec3 wToSun = -wp.xyz;
+            vSunLocal = normalize(vec3(dot(c0, wToSun), dot(c1, wToSun), dot(c2, wToSun)));
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uRingTex;
+          uniform float uHasRingTex;
+          varying vec3 vPosLocal;
+          varying vec3 vSunLocal;
+          void main() {
+            float rr = length(vPosLocal.xz);
+            float ru = (rr - ${SATURN_RING_IN_R.toFixed(4)}) / ${(SATURN_RING_OUT_R - SATURN_RING_IN_R).toFixed(4)};
+            if (ru < 0.0 || ru > 1.0) discard;
+            float alpha = 0.0;
+            vec3 col = vec3(0.92, 0.85, 0.72);
+            if (uHasRingTex > 0.5) {
+              vec4 rt = texture2D(uRingTex, vec2(ru, 0.5));
+              alpha = clamp(rt.a * 0.94, 0.0, 0.94);
+              col = mix(rt.rgb * 1.45, vec3(0.95, 0.88, 0.74), 0.25);
+            } else {
+              float cassini = 1.0 - smoothstep(0.66, 0.70, ru) * (1.0 - smoothstep(0.71, 0.75, ru));
+              alpha = 0.82 * cassini * smoothstep(0.0, 0.14, ru) * (1.0 - smoothstep(0.95, 1.0, ru));
+            }
+            if (alpha <= 0.004) discard;
+            // Saturn's globe shadow cast onto the rings.
+            vec3 pS = vec3(vPosLocal.x, 0.0, vPosLocal.z);
+            vec3 sS = normalize(vSunLocal);
+            float b = dot(pS, sS);
+            float dMin = sqrt(max(0.0, dot(pS, pS) - b * b));
+            float occ = 1.0 - smoothstep(0.96, 1.04, dMin);
+            float lit = b < 0.0 ? mix(1.0, 0.10, occ) : 1.0;
+            gl_FragColor = vec4(col * (0.08 + 0.98 * lit), alpha);
+          }
+        `,
         transparent: true,
-        opacity: 0.90,
         side: THREE.DoubleSide,
         depthWrite: false,
       });
       track(rg, rm);
-      const rMesh = new THREE.Mesh(rg, rm);
-      rMesh.rotation.z = 0.42;
-      grp.add(rMesh);
+      tiltGroup.add(new THREE.Mesh(rg, rm));
     }
 
     return { group: grp, mesh };
@@ -311,6 +476,9 @@ function createMoonMesh(m, moonR, toSun, track) {
   const isIo = id === 'io';
   const isCharon = id === 'charon';
 
+  const mapFile = resolveBodyMapFile(id) ?? BODY_TEXTURE_FILES[id]?.map ?? null;
+  const mapTex = mapFile ? tryGetTexture(mapFile, { srgb: true, repeat: true }) : null;
+
   const g = new THREE.SphereGeometry(moonR, 28, 22);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -318,12 +486,16 @@ function createMoonMesh(m, moonR, toSun, track) {
       uSun: { value: toSun.clone() },
       uKind: { value: isTitan ? 1 : isIce ? 2 : isIo ? 3 : isCharon ? 4 : 0 },
       uSeed: { value: ((id.charCodeAt(0) || 3) * 2.17) % 13 },
+      uMap: { value: mapTex },
+      uHasMap: { value: mapTex ? 1.0 : 0.0 },
     },
     vertexShader: /* glsl */ `
+      varying vec2 vUv;
       varying vec3 vObj;
       varying vec3 vNW;
       varying vec3 vWP;
       void main() {
+        vUv = uv;
         vObj = normalize(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWP = wp.xyz;
@@ -336,6 +508,9 @@ function createMoonMesh(m, moonR, toSun, track) {
       uniform vec3 uSun;
       uniform float uKind;
       uniform float uSeed;
+      uniform sampler2D uMap;
+      uniform float uHasMap;
+      varying vec2 vUv;
       varying vec3 vObj;
       varying vec3 vNW;
       varying vec3 vWP;
@@ -352,7 +527,14 @@ function createMoonMesh(m, moonR, toSun, track) {
         vec3 alb = uBase * (0.72 + 0.56 * f1) * (0.85 + 0.30 * f2);
         vec3 rim = vec3(0.0);
 
-        if (uKind > 0.5 && uKind < 1.5) {
+        if (uHasMap > 0.5) {
+          alb = texture2D(uMap, vUv).rgb;
+          if (uKind > 0.5 && uKind < 1.5) {
+            rim = vec3(1.0, 0.74, 0.32) * pow(max(0.0, om), 2.5) * smoothstep(-0.24, 0.6, ndl) * 0.52;
+          } else if (uKind > 1.5 && uKind < 2.5) {
+            rim = vec3(0.72, 0.88, 1.0) * pow(max(0.0, om), 3.4) * smoothstep(-0.1, 0.6, ndl) * 0.16;
+          }
+        } else if (uKind > 0.5 && uKind < 1.5) {
           // Titan thick golden-amber nitrogen/methane haze
           float band = 0.5 + 0.5 * sin(vObj.y * 6.0 + f1 * 2.2);
           alb = mix(vec3(0.76, 0.52, 0.22), vec3(0.95, 0.76, 0.42), band * 0.6 + f2 * 0.4);
@@ -447,17 +629,18 @@ function buildStarSystem(params, track) {
   const radii = mapOrbitRadii(bodies);
   const maxOrbit = radii.length ? Math.max(...radii) : 4.5;
 
+  const auSamples = bodies.filter((b) => Number.isFinite(b.smaAu) && b.smaAu > 0);
+  const logVals = auSamples.map((b) => Math.log10(b.smaAu));
+  const logLo = logVals.length ? Math.min(...logVals) : -0.5;
+  const logHi = logVals.length ? Math.max(...logVals) : 1.6;
+  const logSpan = Math.max(0.5, logHi - logLo);
+  const mapAu = (au) => 2.45 + ((Math.log10(Math.max(0.05, au)) - logLo) / logSpan) * 7.8;
+
   // Habitable zone annulus when host luminosity is known
   const lumSolar = params.lumSolar;
-  if (Number.isFinite(lumSolar) && lumSolar > 0 && bodies.some((b) => Number.isFinite(b.smaAu))) {
+  if (Number.isFinite(lumSolar) && lumSolar > 0 && auSamples.length > 0) {
     const hzInAu = Math.sqrt(lumSolar / 1.1);
     const hzOutAu = Math.sqrt(lumSolar / 0.53);
-    const auSamples = bodies.filter((b) => Number.isFinite(b.smaAu) && b.smaAu > 0);
-    const logVals = auSamples.map((b) => Math.log10(b.smaAu));
-    const lo = Math.min(...logVals);
-    const hi = Math.max(...logVals);
-    const span = Math.max(0.5, hi - lo);
-    const mapAu = (au) => 2.45 + ((Math.log10(au) - lo) / span) * 7.8;
     const rIn = mapAu(hzInAu);
     const rOut = mapAu(hzOutAu);
     if (rOut > 1.35 && rIn < maxOrbit + 1.5) {
@@ -478,13 +661,39 @@ function buildStarSystem(params, track) {
     }
   }
 
+  // Subtle toggleable heliocentric small-body orbits inside the Sun's System view.
+  const smallBodyOrbitsGroup = new THREE.Group();
+  smallBodyOrbitsGroup.name = 'small-body-orbits';
+  let smallBodyOrbitCount = 0;
+  if (Array.isArray(params.smallBodies) && params.smallBodies.length > 0 && auSamples.length > 0) {
+    const wanted = params.smallBodies.filter((sb) => FEATURED_SMALL_BODY_IDS.has(String(sb.id ?? '').toLowerCase()));
+    const sbList = wanted.length > 0 ? wanted : params.smallBodies.slice(0, 7);
+    for (const sb of sbList) {
+      const line = buildSmallBodyOrbitLine(sb, mapAu, maxOrbit + 2.2, track);
+      if (line) {
+        smallBodyOrbitsGroup.add(line);
+        smallBodyOrbitCount++;
+      }
+    }
+    if (smallBodyOrbitCount > 0) {
+      smallBodyOrbitsGroup.visible = true;
+      group.add(smallBodyOrbitsGroup);
+    }
+  }
+
+  const nowYear = 2000 + (Date.now() - Date.UTC(2000, 0, 1)) / (365.25 * 86400000);
+
   for (let i = 0; i < bodies.length; i++) {
     const b = bodies[i];
     const a = radii[i];
     const ecc = clamp(b.ecc ?? 0, 0, 0.72);
     const isComp = b.role === 'companion';
+    const o3 = (isComp && !b.noOrbit && b.orbit3d) ? b.orbit3d : null;
+    const inclRad = o3 && Number.isFinite(o3.inclDeg) ? o3.inclDeg * DEG : 0;
+    const nodeRad = o3 && Number.isFinite(o3.nodeDeg) ? o3.nodeDeg * DEG : 0;
+    const omegaRad = o3 && Number.isFinite(o3.omegaDeg) ? o3.omegaDeg * DEG : 0;
 
-    const og = buildOrbitEllipse(a, ecc, 128);
+    const og = buildOrbitEllipse(a, ecc, 128, inclRad, nodeRad, omegaRad);
     const om = new THREE.LineBasicMaterial({
       color: isComp ? 0xe0c898 : 0x8ea4be,
       transparent: true,
@@ -525,15 +734,19 @@ function buildStarSystem(params, track) {
       spinMat = builtPlanet.mat ?? null;
     }
 
-    const phase0 = bodies.length === 1 && isComp
+    const pDays = Number.isFinite(b.periodDays) && b.periodDays > 0 ? b.periodDays : 365 * (a / 3) ** 1.5;
+    let meanAnomaly0 = bodies.length === 1 && isComp
       ? 2.35
       : ((i * 2.399963 + 0.7) % TAU);
-    const semiMinor = a * Math.sqrt(Math.max(0.05, 1 - ecc * ecc));
-    const focusOff = a * ecc;
-    const pDays = Number.isFinite(b.periodDays) && b.periodDays > 0 ? b.periodDays : 365 * (a / 3) ** 1.5;
+    if (o3 && Number.isFinite(o3.t0Year) && Number.isFinite(b.periodDays) && b.periodDays > 0) {
+      const periodYr = b.periodDays / 365.25;
+      meanAnomaly0 = ((((nowYear - o3.t0Year) / periodYr) % 1) + 1) % 1 * TAU;
+    }
     const omega = clamp(1.0 / Math.pow(pDays / 30, 0.36), 0.04, 1.3);
+    const useKepler3d = Boolean(o3);
+    const initAngle = useKepler3d ? solveKepler(meanAnomaly0, ecc) : meanAnomaly0;
 
-    holder.position.set(Math.cos(phase0) * a - focusOff, 0, Math.sin(phase0) * semiMinor);
+    projectOrbit3D(holder.position, a, ecc, initAngle, inclRad, nodeRad, omegaRad);
     group.add(holder);
 
     const facts = [];
@@ -599,7 +812,23 @@ function buildStarSystem(params, track) {
       priority: isComp ? 92 : 76 - i * 2,
       isNamed: true,
     });
-    orbiters.push({ holder, mesh, a, b: semiMinor, c: focusOff, angle: phase0, omega, spinMat });
+    orbiters.push({
+      holder,
+      mesh,
+      a,
+      ecc,
+      inclRad,
+      nodeRad,
+      omegaRad,
+      angle: meanAnomaly0,
+      omega,
+      useKepler3d,
+      spinMat,
+    });
+  }
+
+  function setSmallBodyOrbitsVisible(on) {
+    smallBodyOrbitsGroup.visible = Boolean(on) && smallBodyOrbitCount > 0;
   }
 
   return {
@@ -607,11 +836,14 @@ function buildStarSystem(params, track) {
     maxRadius: maxOrbit + 1.4,
     pickTargets,
     labelEntries,
+    setSmallBodyOrbitsVisible,
+    smallBodyOrbitCount,
     update(dt) {
       for (const sm of subModels) sm.update(dt);
       for (const o of orbiters) {
         o.angle += o.omega * dt;
-        o.holder.position.set(Math.cos(o.angle) * o.a - o.c, 0, Math.sin(o.angle) * o.b);
+        const E = o.useKepler3d ? solveKepler(o.angle, o.ecc) : o.angle;
+        projectOrbit3D(o.holder.position, o.a, o.ecc, E, o.inclRad, o.nodeRad, o.omegaRad);
         if (dt > 0) o.mesh.rotation.y += 0.22 * dt;
         if (o.spinMat?.uniforms?.uTime) o.spinMat.uniforms.uTime.value += dt;
       }
@@ -724,7 +956,11 @@ function buildPlanetMoons(params, track) {
     const sign = pDays < 0 ? -1 : 1;
     const omega = sign * clamp(0.55 / Math.pow(Math.max(0.25, Math.abs(pDays)), 0.42), 0.025, 0.9);
 
-    const facts = moonFacts(m);
+    const facts = moonFacts(m).map((fact) => (
+      m.radiusEstimated && fact.label === 'Diameter' && !/\(est\.\)/i.test(fact.value)
+        ? { ...fact, value: `${fact.value} (est.)` }
+        : fact
+    ));
 
     const hasNativeBody = ['moon', 'io', 'europa', 'ganymede', 'callisto'].includes(String(m.id).toLowerCase());
     const drillTarget = hasNativeBody
@@ -896,6 +1132,8 @@ export function createSystemModel(params = {}) {
     labelEntries: built.labelEntries,
     highlightTarget,
     setMoonFilter: built.setMoonFilter ?? null,
+    setSmallBodyOrbitsVisible: built.setSmallBodyOrbitsVisible ?? null,
+    smallBodyOrbitCount: built.smallBodyOrbitCount ?? 0,
     moonCount: built.moonCount ?? 0,
     update(dtSeconds) {
       const dt = Number.isFinite(dtSeconds) && dtSeconds > 0 ? dtSeconds : 0;

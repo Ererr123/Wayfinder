@@ -1,6 +1,6 @@
 // Full hero 3D procedural globe builder for ANY planetary moon or exoplanet clicked inside a system.
-// Renders distinct scientific surface morphologies:
-//   - Titan (dense golden-amber methane haze + atmospheric limb)
+// Renders distinct scientific surface morphologies (or real spacecraft maps when listed in texture-cache.js):
+//   - Titan (dense golden-amber methane haze + multi-scale Rayleigh/detached limb atmosphere)
 //   - Enceladus / Europa / Triton (bright icy crust + blue/red fissure lineae)
 //   - Mimas (huge Herschel impact crater basin!)
 //   - Iapetus (iconic two-tone dark walnut leading / bright icy trailing hemispheres!)
@@ -8,6 +8,7 @@
 //   - Hyperion / Phobos / Deimos / Pan / Phoebe (cratered irregular sponge/silicate shapes!)
 //   - Exoplanets (lava worlds, banded hot/cool gas giants, ocean/cloud temperate worlds, icy/desert worlds!)
 import * as THREE from 'three';
+import { BODY_TEXTURE_FILES, resolveBodyMapFile, tryGetTexture } from '../texture-cache.js';
 
 const NOISE_GLSL = /* glsl */ `
   float mdHash31(vec3 p) {
@@ -64,6 +65,9 @@ export function createDetailWorldModel(params = {}) {
 
   const isIrregular = ['phobos', 'deimos', 'hyperion', 'pan', 'phoebe', 'proteus', 'larissa', 'nereid', 'puck', 'amalthea', 'metis', 'himalia', 'styx', 'nix', 'kerberos', 'hydra'].includes(id);
 
+  const mapFile = !isExo ? (resolveBodyMapFile(id) ?? BODY_TEXTURE_FILES[id]?.map ?? null) : null;
+  const mapTex = mapFile ? tryGetTexture(mapFile, { srgb: true, repeat: true }) : null;
+
   const g = isIrregular ? new THREE.IcosahedronGeometry(1.0, 5) : new THREE.SphereGeometry(1.0, 72, 54);
   if (isIrregular) {
     const p = g.attributes.position;
@@ -83,12 +87,16 @@ export function createDetailWorldModel(params = {}) {
       uMode: { value: mode },
       uSeed: { value: ((id.charCodeAt(0) || 5) * 2.17 + id.length * 1.3) % 19 },
       uTime: { value: 0 },
+      uMap: { value: mapTex },
+      uHasMap: { value: mapTex ? 1.0 : 0.0 },
     },
     vertexShader: /* glsl */ `
+      varying vec2 vUv;
       varying vec3 vObj;
       varying vec3 vNW;
       varying vec3 vWP;
       void main() {
+        vUv = uv;
         vObj = normalize(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
         vWP = wp.xyz;
@@ -101,6 +109,9 @@ export function createDetailWorldModel(params = {}) {
       uniform float uMode;
       uniform float uSeed;
       uniform float uTime;
+      uniform sampler2D uMap;
+      uniform float uHasMap;
+      varying vec2 vUv;
       varying vec3 vObj;
       varying vec3 vNW;
       varying vec3 vWP;
@@ -118,18 +129,52 @@ export function createDetailWorldModel(params = {}) {
         vec3 alb = uBase * (0.68 + 0.56 * f1) * (0.86 + 0.28 * f2) * (0.92 + 0.16 * f3);
         vec3 emis = vec3(0.0);
         vec3 rim = vec3(0.0);
+        float shade = 0.10 + 1.12 * diff;
 
-        if (uMode > 0.5 && uMode < 1.5) {
-          // Titan thick golden haze
-          float band = 0.5 + 0.5 * sin(vObj.y * 7.5 + f1 * 2.5);
-          alb = mix(vec3(0.74, 0.48, 0.18), vec3(0.96, 0.78, 0.44), band * 0.65 + f2 * 0.35);
-          rim = vec3(1.0, 0.76, 0.36) * pow(om, 2.6) * smoothstep(-0.2, 0.6, ndl) * 0.55;
+        if (uHasMap > 0.5) {
+          alb = texture2D(uMap, vUv).rgb;
+          if (uMode > 0.5 && uMode < 1.5) {
+            // Preserve Titan's rich multi-scale limb atmospheric scattering over spacecraft imagery.
+            float sunWrap = smoothstep(-0.28, 0.55, ndl);
+            float termBand = smoothstep(-0.32, 0.08, ndl) * (1.0 - smoothstep(0.18, 0.72, ndl));
+            float innerScatter = pow(max(0.0, om), 2.1);
+            float outerHaze = pow(max(0.0, om), 4.8);
+            vec3 amber = vec3(1.0, 0.70, 0.28) * innerScatter * (0.48 * sunWrap + 0.18 * termBand);
+            vec3 highBlue = vec3(0.42, 0.62, 0.96) * outerHaze * smoothstep(-0.22, 0.45, ndl) * 0.34;
+            rim = amber + highBlue;
+            shade = 0.08 + 1.08 * smoothstep(-0.16, 1.0, ndl);
+          } else if (uMode > 1.5 && uMode < 2.5) {
+            rim = vec3(0.72, 0.88, 1.0) * pow(max(0.0, om), 3.4) * smoothstep(-0.1, 0.6, ndl) * 0.16;
+          }
+        } else if (uMode > 0.5 && uMode < 1.5) {
+          // Titan thick golden-amber nitrogen/methane haze with subtle polar hood & banded shear.
+          float drift = uTime * 0.014;
+          float swirl = mdFbm3(vObj * vec3(2.8, 6.2, 2.8) + vec3(drift, uSeed * 0.4, -drift * 0.6));
+          float band = 0.5 + 0.5 * sin(vObj.y * 8.5 + swirl * 2.8);
+          float polarHood = smoothstep(0.56, 0.92, vObj.y + (f1 - 0.5) * 0.16);
+          vec3 lowOchre = vec3(0.68, 0.41, 0.14);
+          vec3 midGold = vec3(0.95, 0.74, 0.39);
+          alb = mix(lowOchre, midGold, band * 0.62 + f2 * 0.24 + swirl * 0.14);
+          alb = mix(alb, vec3(0.56, 0.46, 0.34), polarHood * 0.28);
+          // Multi-scale Rayleigh / methane limb haze wrapping smoothly across the sunlit terminator.
+          float sunWrap = smoothstep(-0.30, 0.58, ndl);
+          float termBand = smoothstep(-0.34, 0.06, ndl) * (1.0 - smoothstep(0.16, 0.70, ndl));
+          float forwardWrap = pow(max(0.0, dot(V, -L)), 2.5);
+          float innerScatter = pow(max(0.0, om), 2.0);
+          float midScatter = pow(max(0.0, om), 3.4);
+          float outerHaze = pow(max(0.0, om), 5.2);
+          vec3 lowerAmber = vec3(0.98, 0.66, 0.24) * innerScatter * (0.44 * sunWrap + 0.20 * termBand);
+          vec3 upperGold = vec3(1.0, 0.80, 0.42) * midScatter * (0.34 + 0.26 * forwardWrap) * smoothstep(-0.28, 0.48, ndl);
+          vec3 detachedBlue = vec3(0.42, 0.62, 0.96) * outerHaze * smoothstep(-0.24, 0.42, ndl) * 0.32;
+          rim = lowerAmber + upperGold + detachedBlue;
+          // Soft atmospheric twilight extension past geometric terminator.
+          shade = 0.08 + 1.10 * smoothstep(-0.14, 1.0, ndl);
         } else if (uMode > 1.5 && uMode < 2.5) {
           // Icy moon with deep tectonic fissures / tiger stripes
           float lineae = 1.0 - smoothstep(0.0, 0.075, abs(f2 - 0.5));
           float micro = 1.0 - smoothstep(0.0, 0.055, abs(f3 - 0.5));
           alb = mix(uBase * 1.12, vec3(0.46, 0.62, 0.84), lineae * 0.62 + micro * 0.25);
-          rim = vec3(0.72, 0.88, 1.0) * pow(om, 3.2) * smoothstep(-0.1, 0.6, ndl) * 0.24;
+          rim = vec3(0.72, 0.88, 1.0) * pow(max(0.0, om), 3.2) * smoothstep(-0.1, 0.6, ndl) * 0.24;
         } else if (uMode > 2.5 && uMode < 3.5) {
           // Mimas with iconic Herschel crater on leading hemisphere
           float dH = distance(vObj, normalize(vec3(0.65, 0.18, 0.74)));
@@ -149,17 +194,17 @@ export function createDetailWorldModel(params = {}) {
           float cracks = 1.0 - smoothstep(0.0, 0.12, abs(f2 - 0.5));
           alb = mix(vec3(0.14, 0.11, 0.10), vec3(0.32, 0.24, 0.19), f1);
           emis = vec3(1.38, 0.38, 0.06) * cracks * (0.35 + 0.85 * smoothstep(-0.2, 0.7, ndl));
-          rim = vec3(1.0, 0.45, 0.15) * pow(om, 3.0) * 0.32;
+          rim = vec3(1.0, 0.45, 0.15) * pow(max(0.0, om), 3.0) * 0.32;
         } else if (uMode > 6.5 && uMode < 7.5) {
           // Exoplanet hot Jupiter
           float band = 0.5 + 0.5 * sin(vObj.y * 14.0 + f1 * 5.0 + uTime * 0.15);
           alb = mix(vec3(0.32, 0.14, 0.12), vec3(0.94, 0.58, 0.32), band * 0.7 + f2 * 0.3);
-          rim = vec3(1.0, 0.62, 0.34) * pow(om, 3.0) * smoothstep(-0.2, 0.6, ndl) * 0.38;
+          rim = vec3(1.0, 0.62, 0.34) * pow(max(0.0, om), 3.0) * smoothstep(-0.2, 0.6, ndl) * 0.38;
         } else if (uMode > 7.5 && uMode < 8.5) {
           // Exoplanet gas giant / sub-Neptune
           float band = 0.5 + 0.5 * sin(vObj.y * 11.5 + f1 * 3.8);
           alb = mix(vec3(0.28, 0.52, 0.80), vec3(0.86, 0.90, 0.96), band * 0.68 + f2 * 0.32);
-          rim = vec3(0.50, 0.78, 1.0) * pow(om, 3.2) * smoothstep(-0.2, 0.6, ndl) * 0.35;
+          rim = vec3(0.50, 0.78, 1.0) * pow(max(0.0, om), 3.2) * smoothstep(-0.2, 0.6, ndl) * 0.35;
         } else if (uMode > 8.5) {
           // Exoplanet temperate ocean/continental candidate
           float land = smoothstep(0.50, 0.62, f1 * 0.75 + f2 * 0.25);
@@ -170,10 +215,10 @@ export function createDetailWorldModel(params = {}) {
           alb = mix(ocean, terrain, land);
           alb = mix(alb, vec3(0.88, 0.92, 0.96), ice);
           alb = mix(alb, vec3(0.95, 0.96, 0.98), clouds * 0.58);
-          rim = vec3(0.42, 0.74, 1.0) * pow(om, 3.2) * smoothstep(-0.2, 0.6, ndl) * 0.44;
+          rim = vec3(0.42, 0.74, 1.0) * pow(max(0.0, om), 3.2) * smoothstep(-0.2, 0.6, ndl) * 0.44;
         }
 
-        vec3 col = alb * (0.10 + 1.12 * diff) + emis + rim;
+        vec3 col = alb * shade + emis + rim;
         gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.5)), 1.0);
       }
     `,
@@ -182,6 +227,50 @@ export function createDetailWorldModel(params = {}) {
   const group = new THREE.Group();
   const mesh = new THREE.Mesh(g, mat);
   group.add(mesh);
+
+  // Subtle detached outer Rayleigh/tholin atmospheric limb shell for Titan only (+1 draw call).
+  let hazeGeom = null;
+  let hazeMat = null;
+  if (mode === 1) {
+    hazeGeom = new THREE.SphereGeometry(1.068, 64, 48);
+    hazeMat = new THREE.ShaderMaterial({
+      vertexShader: /* glsl */ `
+        varying vec3 vNW;
+        varying vec3 vWP;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWP = wp.xyz;
+          vNW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vNW;
+        varying vec3 vWP;
+        void main() {
+          vec3 N = normalize(vNW);
+          vec3 L = normalize(vec3(0.65, 0.25, 0.72));
+          vec3 V = normalize(cameraPosition - vWP);
+          float rim = clamp(dot(-N, V), 0.0, 1.0);
+          float edgeFade = smoothstep(0.0, 0.35, rim);
+          float falloff = edgeFade * edgeFade;
+          float ndl = dot(N, L);
+          float sunWrap = smoothstep(-0.34, 0.62, ndl);
+          vec3 col = mix(vec3(0.42, 0.62, 0.96), vec3(1.0, 0.72, 0.30), smoothstep(0.08, 0.34, rim));
+          float alpha = falloff * sunWrap * 0.38;
+          if (alpha <= 0.002) discard;
+          gl_FragColor = vec4(col * alpha, alpha);
+        }
+      `,
+      side: THREE.BackSide,
+      blending: THREE.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    });
+    const hazeMesh = new THREE.Mesh(hazeGeom, hazeMat);
+    hazeMesh.name = 'titan-limb-haze';
+    group.add(hazeMesh);
+  }
 
   return {
     group,
@@ -194,6 +283,8 @@ export function createDetailWorldModel(params = {}) {
     dispose() {
       g.dispose();
       mat.dispose();
+      if (hazeGeom) hazeGeom.dispose();
+      if (hazeMat) hazeMat.dispose();
     },
   };
 }

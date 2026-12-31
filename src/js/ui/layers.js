@@ -2,6 +2,8 @@
 import { DEFAULT_SETTINGS, updateSettings } from '../state/settings.js';
 import { el, setText } from './dom.js';
 import { EYEPIECES } from './eyepiece.js';
+import { createSensorFrameControls } from './sensor-frames.js';
+import { TOURS } from '../data/tours.js';
 
 export const LAYERS = [
   { key: 'atmosphere', label: 'Atmosphere' },
@@ -29,7 +31,7 @@ export const GRID_LAYERS = [
   { key: 'gridGalactic', label: 'Galactic grid' },
 ];
 
-export function initLayers({ root, opener, store, overlays }) {
+export function initLayers({ root, opener, store, overlays, onSensorChange, onExportPng, onOpenHorizon, onStartTour }) {
   const settings = () => store.get().settings ?? DEFAULT_SETTINGS;
   const set = (patch) => updateSettings(store, patch);
 
@@ -61,6 +63,29 @@ export function initLayers({ root, opener, store, overlays }) {
     onchange: (e) => set({ eyepiece: e.target.value }),
   }, EYEPIECES.map((ep) => el('option', { value: ep.id }, ep.label)));
 
+  const sensorControls = onSensorChange
+    ? createSensorFrameControls({ onChange: onSensorChange })
+    : null;
+  const toolBtns = [];
+  if (onExportPng) {
+    toolBtns.push(el('button', {
+      type: 'button', id: 'layer-export-png', class: 'layer-tool-btn',
+      onclick: () => onExportPng(),
+    }, 'Save PNG sky chart'));
+  }
+  if (onOpenHorizon) {
+    toolBtns.push(el('button', {
+      type: 'button', id: 'layer-horizon-import', class: 'layer-tool-btn',
+      onclick: () => { overlays.close(); onOpenHorizon(); },
+    }, 'Custom horizon…'));
+  }
+  const tourButtons = onStartTour
+    ? TOURS.map((t) => el('button', {
+      type: 'button', class: 'layer-tool-btn',
+      onclick: () => { overlays.close(); onStartTour(t.id); },
+    }, t.title))
+    : [];
+
   const element = el('div', {
     id: 'layers', class: 'surface popover', role: 'dialog', 'aria-label': 'Layers',
   },
@@ -70,12 +95,18 @@ export function initLayers({ root, opener, store, overlays }) {
   el('div', { class: 'select-row' },
     el('label', { for: 'layer-eyepiece' }, 'Eyepiece / FOV frame'),
     eyepieceSelect),
+  sensorControls ? el('h3', { class: 'layer-heading' }, 'Camera sensor FOV') : null,
+  sensorControls?.element ?? null,
   el('div', { class: 'slider' },
     el('label', { for: 'layer-bortle' }, 'Light pollution (Bortle)'), bortleText, bortle),
   el('div', { class: 'slider' },
     el('label', { for: 'layer-limit' }, 'Faintest magnitude'), limitText, limit),
   el('label', { class: 'check' }, automatic, el('span', {}, 'Automatic magnitude limit')),
-  check('nightVision', 'Night vision', el('kbd', {}, 'R')));
+  check('nightVision', 'Night vision', el('kbd', {}, 'R')),
+  toolBtns.length ? el('h3', { class: 'layer-heading' }, 'Tools') : null,
+  toolBtns.length ? el('div', { class: 'layer-tools' }, toolBtns) : null,
+  tourButtons.length ? el('h3', { class: 'layer-heading' }, 'Guided tours') : null,
+  tourButtons.length ? el('div', { class: 'layer-tools' }, tourButtons) : null);
   root.append(element);
 
   function sync() {

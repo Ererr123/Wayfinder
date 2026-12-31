@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import { BODIES, SATURN_RINGS } from '../../data/bodies.js';
 import { HIGHLAND_ALBEDO, MARE_ALBEDO, MARIA, SMALL_FEATURES } from '../../data/moon-features.js';
 import { f } from '../glsl.js';
-import { BODY_TEXTURE_FILES, getTexture } from '../texture-cache.js';
+import { BODY_TEXTURE_FILES, resolveBodyMapFile, tryGetTexture } from '../texture-cache.js';
 
 const RAD = Math.PI / 180;
 const TEX_W = 1024;
@@ -591,6 +591,8 @@ const planetFragmentShader = /* glsl */ `
   uniform float uKind;
   uniform float uMinnaert;
   uniform float uHasRings;
+  uniform sampler2D uRingTex;
+  uniform float uHasRingTex;
   uniform vec3 uToSunTilt;
   uniform float uTime;
 
@@ -880,17 +882,28 @@ const planetFragmentShader = /* glsl */ `
     float k = clamp(uMinnaert, 0.5, 1.0);
     float shade = mu0 > 1e-5 ? clamp(pow(mu0, k) * pow(mu, k - 1.0), 0.0, 1.35) : 0.0;
 
-    // Saturn ring shadow cast across the globe in tiltGroup equatorial frame.
+  // Saturn ring shadow cast across the globe in tiltGroup equatorial frame.
     if (uHasRings > 0.5 && abs(uToSunTilt.y) > 1e-4) {
       float tS = -vPosTilt.y / uToSunTilt.y;
       if (tS > 0.0) {
         vec3 pHit = vPosTilt + tS * uToSunTilt;
         float rrS = length(pHit.xz);
-        float rOp = ringZone(rrS, 0.015).x;
-        // Subtle Encke Gap opening lets a sliver of sunlight pass through the outer A ring.
-        float encke = 1.0 - smoothstep(0.002, 0.006, abs(rrS - ${f(133589 / SATURN_EQ_KM)}));
-        rOp *= (1.0 - 0.85 * encke);
-        shade *= (1.0 - 0.82 * rOp);
+        float rOp = 0.0;
+        if (uHasRingTex > 0.5) {
+          float ru = (rrS - ${f(RING_C_IN)}) / ${f(RING_A_OUT - RING_C_IN)};
+          if (ru >= 0.0 && ru <= 1.0) {
+            // 3-tap radial penumbra softens ringlet shadows realistically across cloud tops.
+            float a0 = texture2D(uRingTex, vec2(clamp(ru - 0.004, 0.0, 1.0), 0.5)).a;
+            float a1 = texture2D(uRingTex, vec2(ru, 0.5)).a;
+            float a2 = texture2D(uRingTex, vec2(clamp(ru + 0.004, 0.0, 1.0), 0.5)).a;
+            rOp = 0.25 * a0 + 0.5 * a1 + 0.25 * a2;
+          }
+        } else {
+          rOp = ringZone(rrS, 0.015).x;
+          float encke = 1.0 - smoothstep(0.002, 0.006, abs(rrS - ${f(133589 / SATURN_EQ_KM)}));
+          rOp *= (1.0 - 0.85 * encke);
+        }
+        shade *= (1.0 - 0.84 * rOp);
       }
     }
 
@@ -923,6 +936,8 @@ const ringVertexShader = /* glsl */ `
 const ringFragmentShader = /* glsl */ `
   uniform float uPolarRatio;
   uniform vec3 uToSunTilt;
+  uniform sampler2D uRingTex;
+  uniform float uHasRingTex;
 
   varying vec3 vPosTilt;
   varying vec3 vViewDirTilt;
@@ -932,16 +947,31 @@ const ringFragmentShader = /* glsl */ `
   void main() {
     float rr = length(vPosTilt.xz);
     float aaR = max(length(vec2(dFdx(rr), dFdy(rr))), 1e-4);
-    vec2 rz = ringZone(rr, aaR);
+    float ru = (rr - ${f(RING_C_IN)}) / ${f(RING_A_OUT - RING_C_IN)};
+    float alpha = 0.0;
+    vec3 ringTint = vec3(0.95, 0.88, 0.76);
+    float bright = 1.0;
 
-    // Fine physical optical-depth micro-banding (ringlets) + subtle Encke Gap in outer A ring.
-    float ringlet = 0.88
-      + 0.08 * sin(rr * 195.0)
-      + 0.05 * sin(rr * 430.0 + 1.4)
-      + 0.03 * cos(rr * 79.0);
-    float enckeDist = abs(rr - ${f(133589 / SATURN_EQ_KM)});
-    float encke = smoothstep(0.002, 0.006, enckeDist);
-    float alpha = clamp(rz.x * (0.94 + 0.06 * ringlet) * mix(0.08, 1.0, encke), 0.0, 0.96);
+    if (uHasRingTex > 0.5) {
+      if (ru < 0.0 || ru > 1.0) discard;
+      vec4 rt = texture2D(uRingTex, vec2(ru, 0.5));
+      alpha = clamp(rt.a * 0.96, 0.0, 0.96);
+      // Warm slightly to match Saturn's golden palette while keeping real radial color bands.
+      ringTint = mix(rt.rgb * 1.45, vec3(0.96, 0.88, 0.74), 0.28);
+      bright = 0.92;
+    } else {
+      vec2 rz = ringZone(rr, aaR);
+      float ringlet = 0.88
+        + 0.08 * sin(rr * 195.0)
+        + 0.05 * sin(rr * 430.0 + 1.4)
+        + 0.03 * cos(rr * 79.0);
+      float enckeDist = abs(rr - ${f(133589 / SATURN_EQ_KM)});
+      float encke = smoothstep(0.002, 0.006, enckeDist);
+      alpha = clamp(rz.x * (0.94 + 0.06 * ringlet) * mix(0.08, 1.0, encke), 0.0, 0.96);
+      float tZone = smoothstep(${f(RING_C_OUT)}, ${f(RING_A_OUT)}, rr);
+      ringTint = mix(vec3(0.96, 0.86, 0.72), vec3(0.92, 0.88, 0.82), tZone);
+      bright = rz.y * ringlet;
+    }
     if (alpha <= 0.002) discard;
 
     // Analytical oblate globe shadow cast onto Saturn's rings.
@@ -959,11 +989,8 @@ const ringFragmentShader = /* glsl */ `
     vec3 vTilt = normalize(vViewDirTilt);
     float sideMult = mix(0.26, 1.0, smoothstep(-0.04, 0.04, vTilt.y * uToSunTilt.y));
 
-    // Gentle icy-ring radial color shift: warmer C/inner-B, bright creamy B, cooler pale A.
-    float tZone = smoothstep(${f(RING_C_OUT)}, ${f(RING_A_OUT)}, rr);
-    vec3 ringTint = mix(vec3(0.96, 0.86, 0.72), vec3(0.92, 0.88, 0.82), tZone);
     vec3 ambient = vec3(0.04);
-    vec3 col = ringTint * (rz.y * ringlet * (ringLit * sideMult * 1.08 + ambient));
+    vec3 col = ringTint * (bright * (ringLit * sideMult * 1.08 + ambient));
 
     gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(1.35)), alpha);
   }
@@ -1109,12 +1136,19 @@ export function createBodyModel(params = {}) {
   let globeMat;
   let cloudMesh = null;
   const texFiles = BODY_TEXTURE_FILES[bodyId] ?? null;
-  if (texFiles?.map) {
-    const mapTex = getTexture(texFiles.map, { srgb: true, repeat: true });
-    const nightTex = texFiles.night ? getTexture(texFiles.night, { srgb: true, repeat: true }) : null;
-    const specTex = texFiles.specular ? getTexture(texFiles.specular, { srgb: false, repeat: true }) : null;
+  const resolvedMapFile = resolveBodyMapFile(bodyId);
+  const ringTex = hasRings
+    ? tryGetTexture(texFiles?.ring ?? 'saturn_ring.png', { srgb: true, repeat: false })
+    : null;
+  const mapTex = resolvedMapFile ? tryGetTexture(resolvedMapFile, { srgb: true, repeat: true }) : null;
+  if (mapTex) {
+    const nightTex = texFiles?.night ? tryGetTexture(texFiles.night, { srgb: true, repeat: true }) : null;
+    const specTex = texFiles?.specular ? tryGetTexture(texFiles.specular, { srgb: false, repeat: true }) : null;
+    const cloudTex = texFiles?.clouds ? tryGetTexture(texFiles.clouds, { srgb: true, repeat: true }) : null;
     const hasRingShadow = hasRings ? 1.0 : 0.0;
     const minnaert = def?.minnaert ?? (isMoon ? 0.72 : 0.88);
+    const isVenus = bodyId === 'venus';
+    const isEarth = bodyId === 'earth';
     globeMat = new THREE.ShaderMaterial({
       uniforms: {
         uMap: { value: mapTex },
@@ -1122,17 +1156,24 @@ export function createBodyModel(params = {}) {
         uHasNight: { value: nightTex ? 1.0 : 0.0 },
         uSpec: { value: specTex },
         uHasSpec: { value: specTex ? 1.0 : 0.0 },
+        uClouds: { value: cloudTex },
+        uHasCloudShadow: { value: (isEarth && cloudTex) ? 1.0 : 0.0 },
+        uCloudRelRot: { value: 0 },
+        uRingTex: { value: ringTex },
+        uHasRingTex: { value: ringTex ? 1.0 : 0.0 },
         uPolarRatio: { value: polarRatio },
         uGlobeRotY: { value: 0 },
         uToSunTilt: { value: toSunTilt.clone() },
         uHasRings: { value: hasRingShadow },
         uMinnaert: { value: minnaert },
+        uIsVenus: { value: isVenus ? 1.0 : 0.0 },
       },
       vertexShader: /* glsl */ `
         uniform float uPolarRatio;
         uniform float uGlobeRotY;
         uniform vec3 uToSunTilt;
         varying vec2 vUv;
+        varying vec3 vPosObj;
         varying vec3 vPosTilt;
         varying vec3 vNormalObj;
         varying vec3 vViewDirObj;
@@ -1148,6 +1189,7 @@ export function createBodyModel(params = {}) {
         void main() {
           vUv = uv;
           vec3 p = position;
+          vPosObj = normalize(p);
           float invP = 1.0 / max(uPolarRatio, 0.2);
           vNormalObj = normalize(vec3(p.x, p.y * invP, p.z));
           vPosTilt = rotY(vec3(p.x, p.y * uPolarRatio, p.z), uGlobeRotY);
@@ -1167,10 +1209,17 @@ export function createBodyModel(params = {}) {
         uniform float uHasNight;
         uniform sampler2D uSpec;
         uniform float uHasSpec;
+        uniform sampler2D uClouds;
+        uniform float uHasCloudShadow;
+        uniform float uCloudRelRot;
+        uniform sampler2D uRingTex;
+        uniform float uHasRingTex;
         uniform float uHasRings;
         uniform vec3 uToSunTilt;
         uniform float uMinnaert;
+        uniform float uIsVenus;
         varying vec2 vUv;
+        varying vec3 vPosObj;
         varying vec3 vPosTilt;
         varying vec3 vNormalObj;
         varying vec3 vViewDirObj;
@@ -1181,6 +1230,10 @@ export function createBodyModel(params = {}) {
           vec3 V = normalize(vViewDirObj);
           vec3 L = normalize(vToSunObj);
           vec3 albedo = texture2D(uMap, vUv).rgb;
+          if (uIsVenus > 0.5) {
+            // Subtle deepening of Venus's lower surface/cloud deck so elevated sulfuric swirls read with depth.
+            albedo = mix(albedo, albedo * vec3(0.76, 0.64, 0.46), 0.36);
+          }
           float mu0Raw = dot(N, L);
           float mu0 = max(0.0, mu0Raw);
           float mu = max(0.02, dot(N, V));
@@ -1196,14 +1249,42 @@ export function createBodyModel(params = {}) {
             shade = max(0.0, shade + relief * 0.65);
           }
 
-          // Saturn ring shadow across the globe
+          // Subtle Earth cloud shadow offset along the solar tangent direction so clouds float above oceans/land.
+          if (uHasCloudShadow > 0.5 && mu0Raw > 0.0) {
+            vec3 p = normalize(vPosObj);
+            float horiz = length(p.xz);
+            vec3 tU = horiz > 1e-4 ? vec3(p.z / horiz, 0.0, -p.x / horiz) : vec3(0.0, 0.0, 1.0);
+            vec3 tV = cross(p, tU);
+            float du = (dot(L, tU) * 0.0085) / max(0.32, horiz);
+            float dv = dot(L, tV) * 0.012;
+            vec2 shUv = vec2(vUv.x - uCloudRelRot / 6.28318530718 + du, clamp(vUv.y + dv, 0.002, 0.998));
+            float shCov = texture2D(uClouds, shUv).r;
+            float poleFade = smoothstep(0.06, 0.22, horiz);
+            float shMask = smoothstep(0.20, 0.78, shCov) * smoothstep(0.03, 0.30, mu0Raw) * poleFade;
+            shade *= (1.0 - 0.24 * shMask);
+          }
+
+          // Saturn ring shadow across the cloud deck (modulated by real ring opacity & Cassini division).
           if (uHasRings > 0.5 && abs(uToSunTilt.y) > 1e-4) {
             float tS = -vPosTilt.y / uToSunTilt.y;
             if (tS > 0.0) {
               vec3 pHit = vPosTilt + tS * uToSunTilt;
               float rrS = length(pHit.xz);
-              float rOp = ringZone(rrS, 0.015).x;
-              shade *= (1.0 - 0.80 * rOp);
+              float rOp = 0.0;
+              if (uHasRingTex > 0.5) {
+                float ru = (rrS - ${f(RING_C_IN)}) / ${f(RING_A_OUT - RING_C_IN)};
+                if (ru >= 0.0 && ru <= 1.0) {
+                  float a0 = texture2D(uRingTex, vec2(clamp(ru - 0.004, 0.0, 1.0), 0.5)).a;
+                  float a1 = texture2D(uRingTex, vec2(ru, 0.5)).a;
+                  float a2 = texture2D(uRingTex, vec2(clamp(ru + 0.004, 0.0, 1.0), 0.5)).a;
+                  rOp = 0.25 * a0 + 0.5 * a1 + 0.25 * a2;
+                }
+              } else {
+                rOp = ringZone(rrS, 0.015).x;
+                float encke = 1.0 - smoothstep(0.002, 0.006, abs(rrS - ${f(133589 / SATURN_EQ_KM)}));
+                rOp *= (1.0 - 0.85 * encke);
+              }
+              shade *= (1.0 - 0.84 * rOp);
             }
           }
 
@@ -1231,9 +1312,8 @@ export function createBodyModel(params = {}) {
       depthWrite: true,
     });
 
-    if (texFiles.clouds) {
-      const cloudTex = getTexture(texFiles.clouds, { srgb: true, repeat: true });
-      const cloudGeom = new THREE.SphereGeometry(1.016, 64, 48);
+    if (cloudTex) {
+      const cloudGeom = new THREE.SphereGeometry(isVenus ? 1.018 : 1.016, 64, 48);
       geometries.push(cloudGeom);
       const cloudMat = new THREE.ShaderMaterial({
         uniforms: {
@@ -1266,10 +1346,22 @@ export function createBodyModel(params = {}) {
           void main() {
             float cov = texture2D(uClouds, vUv).r;
             float diff = smoothstep(-0.18, 0.45, dot(normalize(vN), normalize(vL)));
-            float a = cov * (0.10 + 0.85 * diff) * ${bodyId === 'venus' ? '0.88' : '0.68'};
+            ${isVenus
+              ? `
+            // Subtle sunlit-offset cloud deck self-shadowing deepens Venus's sulfuric chevrons.
+            float covUp = texture2D(uClouds, vec2(vUv.x + 0.008, clamp(vUv.y + 0.004, 0.002, 0.998))).r;
+            float ridge = clamp(cov - covUp, -0.35, 0.35);
+            float depthShade = clamp(0.84 + 0.55 * ridge, 0.62, 1.12);
+            float a = cov * (0.14 + 0.84 * diff) * 0.90;
             if (a <= 0.008) discard;
-            vec3 tint = ${bodyId === 'venus' ? 'vec3(0.98, 0.90, 0.72)' : 'vec3(1.0, 1.0, 1.0)'};
-            gl_FragColor = vec4(tint * (0.15 + 0.95 * diff), a);
+            vec3 tint = mix(vec3(0.84, 0.72, 0.48), vec3(1.0, 0.93, 0.76), smoothstep(0.25, 0.82, cov));
+            gl_FragColor = vec4(tint * depthShade * (0.14 + 0.96 * diff), a);
+            `
+              : `
+            float a = cov * (0.10 + 0.85 * diff) * 0.68;
+            if (a <= 0.008) discard;
+            gl_FragColor = vec4(vec3(1.0) * (0.15 + 0.95 * diff), a);
+            `}
           }
         `,
         transparent: true,
@@ -1309,6 +1401,8 @@ export function createBodyModel(params = {}) {
         uPolarRatio: { value: polarRatio },
         uGlobeRotY: { value: 0 },
         uHasRings: { value: hasRings ? 1.0 : 0.0 },
+        uRingTex: { value: ringTex },
+        uHasRingTex: { value: ringTex ? 1.0 : 0.0 },
         uToSunTilt: { value: toSunTilt.clone() },
         uTime: { value: 0 },
       },
@@ -1336,6 +1430,8 @@ export function createBodyModel(params = {}) {
       uniforms: {
         uPolarRatio: { value: polarRatio },
         uToSunTilt: { value: toSunTilt.clone() },
+        uRingTex: { value: ringTex },
+        uHasRingTex: { value: ringTex ? 1.0 : 0.0 },
       },
       vertexShader: ringVertexShader,
       fragmentShader: ringFragmentShader,
@@ -1463,6 +1559,9 @@ export function createBodyModel(params = {}) {
         const cr = globeRotY * 1.18;
         cloudMesh.rotation.y = cr;
         cloudMesh.material.uniforms.uRotY.value = cr;
+        if (globeMat.uniforms.uCloudRelRot) {
+          globeMat.uniforms.uCloudRelRot.value = cr - globeRotY;
+        }
       }
       if (globeMat.uniforms.uTime) {
         globeMat.uniforms.uTime.value += dt;

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="Wayfinder">
+  <rect width="128" height="128" rx="22" fill="#0b0d12"/>
+  <rect x="6" y="6" width="116" height="116" rx="17" fill="none" stroke="#e8eaed" stroke-opacity="0.12" stroke-width="1.5"/>
+  <!-- Outer altitude ring and inner reticle ring -->
+  <circle cx="64" cy="64" r="42" fill="none" stroke="#e8eaed" stroke-opacity="0.28" stroke-width="1.5"/>
+  <circle cx="64" cy="64" r="24" fill="none" stroke="#e8eaed" stroke-opacity="0.72" stroke-width="1.5"/>
+  <!-- Cardinal hairline ticks -->
+  <path d="M64 14v12M64 102v12M14 64h12M102 64h12" fill="none" stroke="#e8eaed" stroke-opacity="0.86" stroke-width="1.75" stroke-linecap="round"/>
+  <!-- Intercardinal hairline ticks -->
+  <path d="M28.6 28.6l5.6 5.6M93.8 93.8l5.6 5.6M99.4 28.6l-5.6 5.6M34.2 93.8l-5.6 5.6" fill="none" stroke="#e8eaed" stroke-opacity="0.32" stroke-width="1.25" stroke-linecap="round"/>
+  <!-- Minimalist north compass pointer -->
+  <path d="M64 29l5.5 14H58.5z" fill="#e8eaed" fill-opacity="0.92"/>
+  <!-- Inner crosshair with open center -->
+  <path d="M64 49v8M64 71v8M49 64h8M71 64h8" fill="none" stroke="#e8eaed" stroke-opacity="0.88" stroke-width="1.5" stroke-linecap="round"/>
+  <circle cx="64" cy="64" r="2.75" fill="#e8eaed"/>
+</svg>

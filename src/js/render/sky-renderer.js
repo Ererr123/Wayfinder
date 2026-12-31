@@ -11,6 +11,7 @@ import { drawnMagLimit, milkyWayGain, nakedEyeLimit, nightLuminance, twilightLim
 import { skyNanolamberts, visibility as dsoVisibility } from '../astro/surface-brightness.js';
 import { DEFAULT_SETTINGS } from '../state/settings.js';
 import { createCameraController } from './camera-controller.js';
+import { collectSkyLabels, composite, toPng } from './capture.js';
 import { createCardinals } from './cardinals.js';
 import { createDeepSky } from './deep-sky.js';
 import { createExotics } from './exotics.js';
@@ -1190,6 +1191,26 @@ export function createSkyRenderer({
     focusInspect3dTarget: (idx) => inspector3d?.focusTargetByIndex(idx) ?? null,
     focusInspect3dTargetByName: (name) => inspector3d?.focusTargetByName(name) ?? null,
     setInspect3dMoonFilter: (mode, query) => inspector3d?.setMoonFilter(mode, query) ?? null,
+    setInspect3dSmallBodyOrbits: (on) => inspector3d?.setSmallBodyOrbitsVisible?.(on),
+    getInspect3dSmallBodyOrbitCount: () => inspector3d?.getSmallBodyOrbitCount?.() ?? 0,
+    setCustomHorizon: (profile) => {
+      horizon.setCustomProfile?.(profile);
+      labelDirty = true;
+    },
+    capture(withLabels = true, { decorate } = {}) {
+      render();
+      const canvasEl = renderer.domElement;
+      const scale = canvasEl.width / Math.max(1, width);
+      const labels = withLabels && showAnnotations ? collectSkyLabels(labelRoot) : [];
+      const shot = composite(canvasEl, labels, {
+        width: canvasEl.width,
+        height: canvasEl.height,
+        scale,
+        red: Boolean(settings.nightVision),
+        decorate,
+      });
+      return toPng(shot);
+    },
     resetInspect3d: () => inspector3d?.reset(),
     setInspect3dRotate: (on) => inspector3d?.setAutoRotate(on),
     isInspect3dOpen: () => Boolean(inspector3d?.isOpen),

@@ -5,3 +5,13 @@ https://creativecommons.org/licenses/by/4.0/
 Derived from NASA/JPL-Caltech/USGS public-domain planetary imagery.
 Exception: ceres.jpg (2k_ceres_fictional.jpg) is an invented surface, not imagery.
 Reproduce: python scripts/data/fetch_textures.py
+
+Additional NASA public-domain spacecraft global maps (generally not subject to copyright in the US; no NASA endorsement implied):
+- moon.jpg: NASA's Scientific Visualization Studio, CGI Moon Kit (2025 colour map, LROC Hapke-normalized WAC mosaic, Ernie Wright / Noah Petro / ASU).
+  https://science.nasa.gov/svs/cgi-moon-kit
+- enceladus.jpg: NASA/JPL-Caltech/SSI Cassini global mosaic (PIA14937, December 2011; border/title margin cropped to map interior).
+  https://images.nasa.gov/details/PIA14937
+- pluto.jpg: NASA/JHUAPL/SwRI New Horizons global color map (black southern area indicates unilluminated hemisphere during July 2015 flyby).
+  https://images.nasa.gov/details/PIA11707
+- titan.jpg: NASA/JPL-Caltech/University of Arizona/SSI Cassini VIMS global surface mosaic under the haze (PIA22770).
+  https://images.nasa.gov/details/PIA22770

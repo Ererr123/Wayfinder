@@ -26,7 +26,7 @@ function normalizeFacts(facts) {
 }
 
 export function createInspectHud({
-  root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar, onDrillDown, onMoonFilter,
+  root, onExit, onReset, onToggleRotate, onSwitchView, onClearFocus, onOpenNeighborStar, onDrillDown, onMoonFilter, onToggleSmallBodyOrbits,
 } = {}) {
   const exitBtn = el('button', {
     type: 'button',
@@ -148,7 +148,18 @@ export function createInspectHud({
     }
   }
 
+  function syncSmallBodyToggle(model) {
+    const hasSb = Boolean(model?.type === 'system' && model?.isSolarSystem && model.smallBodies?.length > 0);
+    smallBodyBtn.hidden = !hasSb;
+    if (hasSb) {
+      smallBodyOrbitsOn = true;
+      setText(smallBodyBtn, 'Hide comets/asteroids');
+      smallBodyBtn.setAttribute('aria-pressed', 'true');
+    }
+  }
+
   function syncMoonFilterVisibility(model) {
+    syncSmallBodyToggle(model);
     const isMoons = Boolean(model?.type === 'system' && model?.mode === 'planet-moons' && (model.moons?.length ?? 0) > 6);
     moonFilterBar.hidden = !isMoons;
     if (isMoons) {
@@ -174,7 +185,22 @@ export function createInspectHud({
     onclick: () => onToggleRotate?.(),
   }, 'Pause rotation');
 
-  const actions = el('div', { class: 'inspect-actions' }, resetBtn, rotateBtn);
+  let smallBodyOrbitsOn = true;
+  const smallBodyBtn = el('button', {
+    type: 'button',
+    id: 'inspect-small-bodies',
+    class: 'inspect-btn',
+    'aria-pressed': 'true',
+    onclick: () => {
+      smallBodyOrbitsOn = !smallBodyOrbitsOn;
+      setText(smallBodyBtn, smallBodyOrbitsOn ? 'Hide comets/asteroids' : 'Show comets/asteroids');
+      smallBodyBtn.setAttribute('aria-pressed', String(smallBodyOrbitsOn));
+      onToggleSmallBodyOrbits?.(smallBodyOrbitsOn);
+    },
+  }, 'Hide comets/asteroids');
+  smallBodyBtn.hidden = true;
+
+  const actions = el('div', { class: 'inspect-actions' }, smallBodyBtn, resetBtn, rotateBtn);
   const hint = el('p', { class: 'muted inspect-hint' }, HINT_TEXT);
 
   const controls = el('div', {
@@ -360,6 +386,7 @@ export function createInspectHud({
     element.hidden = true;
     modeToggle.hidden = true;
     moonFilterBar.hidden = true;
+    smallBodyBtn.hidden = true;
     focusBackBtn.hidden = true;
     openStarBtn.hidden = true;
     updateLabels(null);

@@ -359,7 +359,7 @@ function buildStarParams(selection, catalog) {
   };
 }
 
-function buildBodyParams(selection, ephemeris, catalog = null) {
+function buildBodyParams(selection, ephemeris, catalog = null, smallBodyElements = null) {
   if (selection.id === 'earth') {
     const earthModel = {
       type: 'body',
@@ -454,6 +454,7 @@ function buildBodyParams(selection, ephemeris, catalog = null) {
       lumSolar: 1,
       planets: SOLAR_SYSTEM_PLANETS,
       companions: [],
+      smallBodies: Array.isArray(smallBodyElements) ? smallBodyElements : [],
       isSolarSystem: true,
     };
     const sunNbr = catalog ? getStarNeighborhood('sun', catalog) : null;
@@ -860,6 +861,8 @@ function buildExoSystemParams(selection, exoHost, catalog = null) {
 }
 
 function buildDetailWorldParams(selection) {
+  const idLower = String(selection.id ?? '').toLowerCase();
+  const isCassini = idLower === 'enceladus' || idLower === 'titan';
   return {
     kind: 'detail-world',
     id: selection.id,
@@ -868,7 +871,11 @@ function buildDetailWorldParams(selection) {
     facts: selection.facts ?? [],
     scaleNote: selection.worldKind === 'exoplanet'
       ? 'Procedural PBR model driven by NASA Exoplanet Archive parameters'
-      : 'Procedural 3D globe driven by planetary satellite morphology',
+      : (isCassini
+        ? (idLower === 'titan'
+          ? 'NASA/JPL/SSI Cassini VIMS global surface mosaic beneath procedural methane haze'
+          : 'NASA/JPL/SSI Cassini global mosaic (PIA14937)')
+        : 'Procedural 3D globe driven by planetary satellite morphology'),
     model: {
       type: 'detail-world',
       id: selection.id,
@@ -904,13 +911,13 @@ function buildDetailStarParams(selection) {
   };
 }
 
-export function buildInspectParams(selection, { catalog, ephemeris, smallBodies, dsoEntry, exoticEntry, exoHost } = {}) {
+export function buildInspectParams(selection, { catalog, ephemeris, smallBodies, smallBodyElements, dsoEntry, exoticEntry, exoHost } = {}) {
   if (!selection || !selection.kind) return null;
   switch (selection.kind) {
     case 'star':
       return buildStarParams(selection, catalog);
     case 'body':
-      return buildBodyParams(selection, ephemeris, catalog);
+      return buildBodyParams(selection, ephemeris, catalog, smallBodyElements);
     case 'smallbody':
       return buildSmallBodyParams(selection, smallBodies);
     case 'dso':

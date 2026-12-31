@@ -1,6 +1,6 @@
 # Wayfinder — Autonomous Overnight Master Prompt (Claude Code)
 
-Paste the entire prompt below into Claude Code inside `C:\Users\djpal\OneDrive\Documents\GitHub\Wayfinder`, or run `powershell -ExecutionPolicy Bypass -File scripts\run-overnight.ps1`.
+Paste the entire prompt below into Claude Code inside your local Wayfinder repo directory, or run `powershell -ExecutionPolicy Bypass -File scripts\run-overnight.ps1`.
 
 ---
 

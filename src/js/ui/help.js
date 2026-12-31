@@ -18,8 +18,11 @@ const SHOWN = [
   'Brightness of three great comets',
   'Moon feature positions',
   'Planet surfaces in the 3D view',
+  'Lunar surface map',
+  'Pluto, Titan and Enceladus global maps',
   'Moons of the planets',
   'Exoplanets',
+  'Satellite tracking (SGP4)',
   '3D rendering',
   'Place search',
 ];

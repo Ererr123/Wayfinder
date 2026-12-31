@@ -5,7 +5,7 @@
 //     polar caps, Saturn's mutual-shadow rings, Moon occultation, and fwidth limb AA.
 import * as THREE from 'three';
 import { starRgb } from '../astro/star-color.js';
-import { BODIES, SATURN_RINGS } from '../data/bodies.js';
+import { BODIES, KM_PER_AU, SATURN_RINGS } from '../data/bodies.js';
 import { EXTINCTION_GLSL, f } from './glsl.js';
 import { LAYERS, OVERLAY } from './layers.js';
 import { starVisible } from './star-appearance.js';
@@ -13,6 +13,8 @@ import { createStarShaderMaterial } from './stars.js';
 
 const PLANET_DEFS = BODIES.filter((b) => b.id !== 'sun' && b.id !== 'moon');
 const COUNT = PLANET_DEFS.length; // 12: Mercury..Pluto + Io..Callisto
+const MOONS = PLANET_DEFS.map((d, i) => (d.parent === 'jupiter' ? i : -1)).filter((i) => i >= 0);
+const JUPITER = PLANET_DEFS.findIndex((d) => d.id === 'jupiter');
 const SATURN_EQ_KM = BODIES.find((b) => b.id === 'saturn').eqKm;
 const RING_C_IN = SATURN_RINGS[0].innerKm / SATURN_EQ_KM;
 const RING_C_OUT = SATURN_RINGS[0].outerKm / SATURN_EQ_KM;
@@ -105,6 +107,9 @@ const discVertexShader = /* glsl */ `
 const discFragmentShader = /* glsl */ `
   uniform float uExtinction;
   uniform int uOctaves; // 4
+  // Jupiter's Galilean moons as they affect Jupiter's own disc.
+  uniform vec4 uTransit[${MOONS.length}]; // in front: (dx, dy, r) on disc, and blend weight
+  uniform vec4 uShadow[${MOONS.length}];  // moon centre from Jupiter's (body axes, eq radii), radius; w <= 0 none
 
   varying vec2 vLocal;
   varying vec3 vWorld;
@@ -537,6 +542,28 @@ const discFragmentShader = /* glsl */ `
       vec3 uB = normalize(vec3(pB.x, pB.y, pB.z * invP));
       float latDeg = degrees(asin(clamp(pB.z / max(length(pB), 1e-6), -1.0, 1.0)));
       globeRgb = planetAlbedo(kind, latDeg, uB, aaG) * (discLum * shade);
+
+      if (kind > 2.5 && kind < 3.5) {
+        for (int i = 0; i < ${MOONS.length}; i++) {
+          // Shadow transit: ray from Jupiter's oblate surface point pB toward the Sun sB
+          // checked against each Galilean moon sphere, with a soft solar penumbra rim.
+          vec4 m = uShadow[i];
+          if (m.w > 0.0) {
+            vec3 toMoon = m.xyz - pB;
+            float along = dot(toMoon, sB);
+            if (along > 0.0) {
+              float pen = max(aaG, m.w * 0.14);
+              float sh = smoothstep(m.w * 0.88 - pen, m.w * 1.12 + pen, length(toMoon - along * sB));
+              globeRgb *= mix(0.06, 1.0, sh);
+            }
+          }
+          // Transit depth ordering: discs are additive, so Jupiter yields to a nearer moon disc.
+          vec4 t = uTransit[i];
+          if (t.z > 0.0) {
+            globeRgb *= 1.0 - t.w * (1.0 - smoothstep(t.z - aaG, t.z + aaG, length(vLocal - t.xy)));
+          }
+        }
+      }
     }
 
     vec3 outRgb = globeRgb * globeAlpha;
@@ -715,7 +742,12 @@ export function createPlanets(maxPointSize) {
   instGeom.setAttribute('aOccluder', occAttr);
   instGeom.instanceCount = COUNT;
 
-  const discUniforms = { uOctaves: { value: 4 }, uExtinction: { value: 1 } };
+  const discUniforms = {
+    uOctaves: { value: 4 },
+    uExtinction: { value: 1 },
+    uTransit: { value: MOONS.map(() => new THREE.Vector4()) },
+    uShadow: { value: MOONS.map(() => new THREE.Vector4()) },
+  };
   const discMaterial = new THREE.ShaderMaterial({
     ...OVERLAY,
     side: THREE.BackSide, // east × north = +pos points away from the observer at the origin
@@ -738,6 +770,55 @@ export function createPlanets(maxPointSize) {
 
   // Until its long shader is linked, a planet stays a point at every size.
   let discsReady = false;
+
+  // Where Jupiter's Galilean moons stand in front of it and cast shadow transits onto its cloud bands.
+  // A hidden or eclipsed moon lies beyond Jupiter and does neither.
+  function moonsOnJupiter(ephemeris) {
+    const jupiter = ephemeris.byId('jupiter');
+    const resolved = aFlags[JUPITER * 4 + 3] > 0;
+    for (let k = 0; k < MOONS.length; k++) {
+      const i = MOONS[k];
+      const def = PLANET_DEFS[i];
+      const b = ephemeris.byId(def.id);
+      const transit = discUniforms.uTransit.value[k];
+      const shadow = discUniforms.uShadow.value[k];
+      transit.set(0, 0, -1, 0);
+      shadow.set(0, 0, 0, -1);
+      if (!resolved || !jupiter || !(jupiter.distAu > 0) || !b || !(b.distAu > 0) || b.hidden || b.eclipsed) continue;
+
+      const rx = b.pos[0] * b.distAu - jupiter.pos[0] * jupiter.distAu;
+      const ry = b.pos[1] * b.distAu - jupiter.pos[1] * jupiter.distAu;
+      const rz = b.pos[2] * b.distAu - jupiter.pos[2] * jupiter.distAu;
+      const s = jupiter.toSun;
+      if (rx * s[0] + ry * s[1] + rz * s[2] > 0) {
+        // Compute small vector difference in Float64 before uploading to the shader.
+        const m = jupiter.bodyToEqj;
+        const unit = KM_PER_AU / PLANET_DEFS[JUPITER].eqKm;
+        shadow.set(
+          (m[0] * rx + m[3] * ry + m[6] * rz) * unit,
+          (m[1] * rx + m[4] * ry + m[7] * rz) * unit,
+          (m[2] * rx + m[5] * ry + m[8] * rz) * unit,
+          def.eqKm / PLANET_DEFS[JUPITER].eqKm,
+        );
+      }
+
+      if (b.distAu >= jupiter.distAu) continue;
+      const jp = drawnPos[JUPITER];
+      const mp = drawnPos[i];
+      tangentBasis(jp, eastTmp, northTmp);
+      const tanR = Math.tan(drawnAngR[JUPITER]);
+      const denom = (mp[0] * jp[0] + mp[1] * jp[1] + mp[2] * jp[2]) * tanR;
+      if (denom <= 1e-9) continue;
+      const inv = 1 / denom;
+      const dx = (mp[0] * eastTmp[0] + mp[1] * eastTmp[1] + mp[2] * eastTmp[2]) * inv;
+      const dy = (mp[0] * northTmp[0] + mp[1] * northTmp[1] + mp[2] * northTmp[2]) * inv;
+      const r = Math.tan(drawnAngR[i]) / tanR;
+      if (Math.hypot(dx, dy) >= 1 + r) continue;
+      transit.set(dx, dy, r, aFlags[i * 4 + 3] > 0 ? aFlags[i * 4 + 1] : 0);
+      // Suppress unresolved additive point directly in front of Jupiter's bright disc.
+      if (Math.hypot(dx, dy) < 1) ptFade[i] = 0;
+    }
+  }
 
   return {
     points,
@@ -868,6 +949,8 @@ export function createPlanets(maxPointSize) {
           aOccluder[i3 + 2] = -1;
         }
       }
+
+      moonsOnJupiter(ephemeris);
 
       ptPosAttr.needsUpdate = true;
       ptMagAttr.needsUpdate = true;

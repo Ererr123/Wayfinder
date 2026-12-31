@@ -105,6 +105,7 @@ export const FAMOUS_BINARIES = Object.freeze([
         smaAu: 19.8,
         ecc: 0.591,
         periodDays: 50.13 * 365.25,
+        orbit3d: { inclDeg: 136.3, nodeDeg: 45.4, omegaDeg: 149.2, t0Year: 1994.57 },
         rgb: [0.80, 0.88, 1.0],
       },
     ],
@@ -114,7 +115,7 @@ export const FAMOUS_BINARIES = Object.freeze([
     name: 'Alpha Centauri',
     hips: [71683, 71681],
     names: ['rigilkentaurus', 'toliman', 'alphacentauri'],
-    source: 'Kervella et al. (2016) / Akeson et al. (2021)',
+    source: 'Pourbaix & Boffin (2016) / Akeson et al. (2021)',
     companions: [
       {
         name: 'Alpha Centauri B',
@@ -126,6 +127,8 @@ export const FAMOUS_BINARIES = Object.freeze([
         smaAu: 23.4,
         ecc: 0.518,
         periodDays: 79.91 * 365.25,
+        // Pourbaix & Boffin (2016, A&A 586, A90): i=79.32°, Ω≈204.85°, ω≈232.3°, T0≈1955.66
+        orbit3d: { inclDeg: 79.32, nodeDeg: 204.85, omegaDeg: 232.3, t0Year: 1955.66 },
         rgb: [1.0, 0.84, 0.62],
       },
       {
@@ -156,11 +159,13 @@ export const FAMOUS_BINARIES = Object.freeze([
         exoticId: 'procyonb',
         spect: 'DQZ',
         tempK: 7740,
-        massSolar: 0.602,
+        massSolar: 0.592,
         radSolar: 0.0123,
         smaAu: 15.0,
         ecc: 0.407,
         periodDays: 40.84 * 365.25,
+        // Bond et al. (2015, ApJ 813, 106); ω is secondary (supersedes Girard et al. 2000: i=31.1°, Ω=100.7°, ω=269.8°, T0=1967.74)
+        orbit3d: { inclDeg: 31.41, nodeDeg: 100.68, omegaDeg: 89.23, t0Year: 1968.08 },
         rgb: [0.92, 0.94, 1.0],
       },
     ],
@@ -274,6 +279,7 @@ export const FAMOUS_BINARIES = Object.freeze([
         smaAu: 18.5,
         ecc: 0.62,
         periodDays: 29.59 * 365.25,
+        orbitNote: 'Preliminary HST fit (Evans et al. 2018, ApJ 863, 187): i ≈ 146.2° ± 10.9°, Ω ≈ 191.4° ± 4.9°; full 3D orbit omitted pending tighter constraints.',
         rgb: [1.0, 0.96, 0.86],
       },
       {
@@ -553,6 +559,7 @@ export function loadMoonsCatalog(baseUrl = '/') {
             name: row.n,
             orbitRadiiHost,
             radiusKm: cur?.radiusKm ?? row.r ?? null,
+            radiusEstimated: cur ? false : Boolean(row.rEst),
             smaKm: row.a ?? null,
             periodDays: cur?.periodDays ?? row.p ?? null,
             discYear: row.y ?? null,
@@ -603,7 +610,8 @@ export function moonFacts(m) {
   const facts = [];
   if (Number.isFinite(m.radiusKm)) {
     const d = m.radiusKm * 2;
-    facts.push({ label: 'Diameter', value: `${d >= 20 ? Math.round(d).toLocaleString('en-US') : d.toFixed(1)} km` });
+    const formatted = `${d >= 20 ? Math.round(d).toLocaleString('en-US') : d.toFixed(1)} km`;
+    facts.push({ label: 'Diameter', value: m.radiusEstimated ? `~${formatted} (est.)` : formatted });
   }
   if (Number.isFinite(m.periodDays)) {
     const days = Math.abs(m.periodDays);

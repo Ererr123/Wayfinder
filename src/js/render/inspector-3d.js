@@ -382,6 +382,12 @@ export function createInspector3d({ motion, moonTexture = null, catalog = null }
       if (!activeModel?.setMoonFilter) return null;
       return activeModel.setMoonFilter(mode, query);
     },
+    setSmallBodyOrbitsVisible(on) {
+      activeModel?.setSmallBodyOrbitsVisible?.(Boolean(on));
+    },
+    getSmallBodyOrbitCount() {
+      return activeModel?.smallBodyOrbitCount ?? 0;
+    },
 
     attachEvents(canvas) {
       detachEvents?.();

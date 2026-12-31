@@ -12,6 +12,7 @@ import { createExoplanetSource } from './objects/exoplanet-source.js';
 import { createExoticSource } from './objects/exotic-source.js';
 import { createPinSource } from './objects/pin-source.js';
 import { createObjectRegistry } from './objects/registry.js';
+import { createSatelliteSource } from './objects/satellite-source.js';
 import { createShowerSource } from './objects/shower-source.js';
 import { createSmallBodySource } from './objects/small-body-source.js';
 import { createStarSource } from './objects/star-source.js';
@@ -23,6 +24,7 @@ import { DEFAULT_SETTINGS } from './state/settings.js';
 import { createStore } from './state/store.js';
 import { parseUrlState } from './state/url-state.js';
 import { installTestHook } from './test-hook.js';
+import { loadCustomHorizon, sampleCustomHorizon } from './ui/horizon-import.js';
 import { initUi } from './ui/index.js';
 
 const FOLLOW_FOV_DEG = 10;
@@ -49,7 +51,7 @@ async function init() {
   if (url.utcMs !== undefined) clock.setUtc(url.utcMs, url.rate ?? 0);
   else if (url.rate !== undefined) clock.setRate(url.rate);
 
-  const [catalog, figures, smallBodyJson] = await Promise.all([
+  const [catalog, figures, smallBodyJson, satJson] = await Promise.all([
     loadStarCatalog({ baseUrl: import.meta.env.BASE_URL }),
     fetch(`${import.meta.env.BASE_URL}data/constellations/figures.json`).then((r) => {
       if (!r.ok) throw new Error(`Constellation figures request failed: ${r.status}`);
@@ -59,6 +61,9 @@ async function init() {
       if (!r.ok) throw new Error(`Small bodies request failed: ${r.status}`);
       return r.json();
     }),
+    fetch(`${import.meta.env.BASE_URL}data/satellites/tle-snapshot.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null),
   ]);
   const catalogReadyMs = performance.now();
   const ephemeris = createEphemeris();
@@ -84,6 +89,7 @@ async function init() {
   const dsoSource = createDeepSkySource(loadDeepSkyData);
   const exoticSource = createExoticSource();
   const exoplanetSource = createExoplanetSource(import.meta.env.BASE_URL);
+  const satelliteSource = satJson ? createSatelliteSource(satJson) : null;
   const showerSource = createShowerSource();
   let objects = null;
   const pinSource = createPinSource({
@@ -99,6 +105,7 @@ async function init() {
     exoticSource,
     exoplanetSource,
     createSmallBodySource(smallBodies, smallBodyJson),
+    ...(satelliteSource ? [satelliteSource] : []),
     showerSource,
     pinSource,
   ]);
@@ -130,10 +137,20 @@ async function init() {
   view.camera.setView({ az: url.az, alt: url.alt, fov: url.fov });
   view.addSmallBodies(smallBodies);
 
+  const savedHorizon = loadCustomHorizon();
+  if (savedHorizon) {
+    const arr = new Float32Array(360);
+    for (let i = 0; i < 360; i++) arr[i] = sampleCustomHorizon(savedHorizon, i);
+    view.setCustomHorizon?.(arr);
+  }
+
   let epochYears = 0; // epoch the star buffers are currently propagated to
   let lastSmallUtc = NaN;
   let lastSmallLat = NaN;
   let lastSmallLon = NaN;
+  let lastSatUtc = NaN;
+  let lastSatLat = NaN;
+  let lastSatLon = NaN;
   function tick() {
     const utc = clock.utcMs();
     const s = store.get();
@@ -143,6 +160,15 @@ async function init() {
     showerSource.update(utc);
     if (sky.update(utc, s.lat, s.lon)) view.applySky(sky.state);
     if (bodiesChanged) view.bodiesMoved();
+    if (
+      satelliteSource
+      && (!Number.isFinite(lastSatUtc) || Math.abs(utc - lastSatUtc) >= 1000 || s.lat !== lastSatLat || s.lon !== lastSatLon)
+    ) {
+      lastSatUtc = utc;
+      lastSatLat = s.lat;
+      lastSatLon = s.lon;
+      satelliteSource.update(utc, s.lat, s.lon, { eqjToWorld: sky.state.eqjToWorld });
+    }
     if (Math.abs(utc - lastSmallUtc) >= 1000 || s.lat !== lastSmallLat || s.lon !== lastSmallLon) {
       lastSmallUtc = utc;
       lastSmallLat = s.lat;
@@ -226,9 +252,11 @@ async function init() {
     ephemeris,
     pinSource,
     smallBodies,
+    smallBodyElements: smallBodyJson.bodies ?? [],
     dsoSource,
     exoticSource,
     exoplanetSource,
+    satelliteSource,
     view,
     url,
     sky: sky.state,
@@ -364,6 +392,9 @@ async function init() {
         markReady({ catalogReadyMs, firstFrameMs });
       }
     }
+  }
+  if (!url.test && typeof navigator !== 'undefined' && 'serviceWorker' in navigator && window.location.protocol !== 'file:') {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
   requestAnimationFrame(frame);
 }

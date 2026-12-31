@@ -182,14 +182,42 @@ export function createHorizon() {
 
   const nightTint = [1, 1, 1];
   let landscape = true;
+  let customProfile = null;
+  let customGeom = null;
+
+  function activeGeometry() {
+    if (customGeom) return customGeom;
+    return landscape ? wooded : flat;
+  }
 
   return {
     object,
-    get profile() { return landscape ? profile : null; },
+    get profile() { return customProfile ?? (landscape ? profile : null); },
     setLandscape(on) {
       landscape = Boolean(on);
-      object.geometry = landscape ? wooded : flat;
-      uniforms.uLandscape.value = landscape ? 1 : 0;
+      object.geometry = activeGeometry();
+      uniforms.uLandscape.value = customProfile ? 0 : (landscape ? 1 : 0);
+    },
+    setCustomProfile(nextProfile) {
+      if (customGeom) {
+        customGeom.dispose();
+        customGeom = null;
+      }
+      if (nextProfile && (Array.isArray(nextProfile) || ArrayBuffer.isView(nextProfile)) && nextProfile.length >= 4) {
+        customProfile = Array.from(nextProfile, (v) => Math.max(-10, Math.min(89, Number(v) || 0)));
+        customGeom = ground((i) => {
+          const az = (360 * i) / n;
+          const pos = (az / 360) * customProfile.length;
+          const i0 = Math.floor(pos) % customProfile.length;
+          const i1 = (i0 + 1) % customProfile.length;
+          const t = pos - Math.floor(pos);
+          return customProfile[i0] * (1 - t) + customProfile[i1] * t;
+        });
+      } else {
+        customProfile = null;
+      }
+      object.geometry = activeGeometry();
+      uniforms.uLandscape.value = customProfile ? 0 : (landscape ? 1 : 0);
     },
     // Follows the live sky: daylight bounce, sunset warmth, Bortle glow, and moonlight sheen.
     setLight(sunAltDeg, bortle, atmosphere, moonZenith = 0, options = null) {
