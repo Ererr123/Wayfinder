@@ -16,6 +16,7 @@ export const LAYERS = [
   { key: 'deepSkyOutlines', label: 'Deep-sky outlines' },
   { key: 'compactObjects', label: 'Compact objects & AGN' },
   { key: 'meteors', label: 'Meteor showers' },
+  { key: 'satellites', label: 'Satellites & ISS' },
   { key: 'twinkle', label: 'Twinkling' },
   { key: 'milkyWay', label: 'Milky Way' },
   { key: 'bloom', label: 'Bloom' },

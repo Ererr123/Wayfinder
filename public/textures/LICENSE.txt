@@ -15,3 +15,7 @@ Additional NASA public-domain spacecraft global maps (generally not subject to c
   https://images.nasa.gov/details/PIA11707
 - titan.jpg: NASA/JPL-Caltech/University of Arizona/SSI Cassini VIMS global surface mosaic under the haze (PIA22770).
   https://images.nasa.gov/details/PIA22770
+- mimas.jpg: NASA/JPL-Caltech/Space Science Institute Cassini global map (PIA17214, June 2017).
+  https://images.nasa.gov/details/PIA17214
+- charon.jpg: NASA/JHUAPL/SwRI New Horizons global map (PIA19866; black southern area indicates unilluminated hemisphere during July 2015 flyby).
+  https://images.nasa.gov/details/PIA19866

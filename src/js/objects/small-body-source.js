@@ -21,21 +21,39 @@ export function splitName(full) {
   return { name: full, designation: null };
 }
 
-export function createSmallBodySource(smallBodies, data) {
-  const sources = new Map(data.bodies.map((b) => [b.id, { ...splitName(b.name), body: b }]));
-  const { bodies } = smallBodies;
-  const n = bodies.length;
-  const pickSet = {
-    ids: bodies.map((b) => b.id),
+export function createSmallBodySource(smallBodiesInitial, dataInitial) {
+  let smallBodies = smallBodiesInitial;
+  let sources = new Map();
+  let pickSet = {
+    ids: [],
     offset: 0,
-    count: n,
-    pos: new Float32Array(3 * n),
-    mag: new Float32Array(n),
-    radius: new Float32Array(n),
+    count: 0,
+    pos: new Float32Array(0),
+    mag: new Float32Array(0),
+    radius: new Float32Array(0),
     priority: PICK_PRIORITY,
     extinction: true,
   };
-  const pickSets = [pickSet];
+  let pickSets = [pickSet];
+
+  function bind(nextSmallBodies, nextData) {
+    smallBodies = nextSmallBodies;
+    sources = new Map((nextData?.bodies ?? []).map((b) => [b.id, { ...splitName(b.name), body: b }]));
+    const { bodies } = smallBodies;
+    const n = bodies.length;
+    pickSet = {
+      ids: bodies.map((b) => b.id),
+      offset: 0,
+      count: n,
+      pos: new Float32Array(3 * n),
+      mag: new Float32Array(n),
+      radius: new Float32Array(n),
+      priority: PICK_PRIORITY,
+      extinction: true,
+    };
+    pickSets = [pickSet];
+  }
+  bind(smallBodiesInitial, dataInitial);
 
   function magnitudeNote(b, body) {
     if (b.mag === null) return 'not listed';
@@ -64,6 +82,7 @@ export function createSmallBodySource(smallBodies, data) {
 
   return {
     kind: 'smallbody',
+    replace: bind,
 
     has: (id) => sources.has(id),
 
@@ -139,7 +158,8 @@ export function createSmallBodySource(smallBodies, data) {
     framingFov: () => 2,
 
     pickables() {
-      for (let i = 0; i < n; i++) {
+      const { bodies } = smallBodies;
+      for (let i = 0; i < bodies.length; i++) {
         const b = bodies[i];
         pickSet.pos.set(b.pos, 3 * i);
         pickSet.mag[i] = shown(b) && b.mag !== null ? b.mag : UNSEEN;

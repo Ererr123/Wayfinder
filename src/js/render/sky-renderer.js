@@ -29,6 +29,7 @@ import { pick as pickObjects } from './picking.js';
 import { createPlanets } from './planets.js';
 import { createFullscreen, createPost } from './post.js';
 import { createRuler } from './ruler.js';
+import { createSatellitesRenderer } from './satellites.js';
 import { createSelectionMarker } from './selection-marker.js';
 import { formatSeparation } from '../astro/separation.js';
 import { createSkyDome } from './sky-dome.js';
@@ -180,6 +181,7 @@ export function createSkyRenderer({
   const sun = createSun();
   const moon = createMoon();
   const exotics = createExotics();
+  const satellites = createSatellitesRenderer();
   const planets = createPlanets(maxPointSize);
   const horizon = createHorizon();
   const METEOR_CAPACITY = 12;
@@ -239,8 +241,10 @@ export function createSkyRenderer({
   const conSource = objects?.get('constellation') ?? null;
   const dsoSource = objects?.get('dso') ?? null;
   const exoticSource = objects?.get('exotic') ?? null;
+  const satelliteSource = objects?.get('satellite') ?? null;
   const smallBodySource = objects?.get('smallbody') ?? null;
   const showerSource = objects?.get('shower') ?? null;
+  let satLabelVer = 0;
   const conLabels = buildConstellationLabels(catalog, figureData, conSource);
 
   // J2000 data (including all Solar System bodies) rides eqjGroup; of-date data rides eqdGroup.
@@ -248,7 +252,7 @@ export function createSkyRenderer({
   const eqdGroup = new THREE.Object3D();
   eqjGroup.matrixAutoUpdate = false;
   eqdGroup.matrixAutoUpdate = false;
-  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, exotics.object, sun.object, moon.object, planets.points, ruler.object, marker.object);
+  eqjGroup.add(milkyWay.object, ...stars.objects, figures.object, exotics.object, sun.object, moon.object, planets.points, ...satellites.objects, ruler.object, marker.object);
   scene.add(dome.object, eqjGroup, eqdGroup, grid.object, meteors.object, horizon.object);
 
   let width = 1;
@@ -365,6 +369,11 @@ export function createSkyRenderer({
     pos: null, mag: null, radius: null,
     priority: 4, extinction: false,
   };
+  const satellitePickWrap = {
+    kind: 'satellite', ids: null, offset: 0, count: 0,
+    pos: null, mag: null, radius: null,
+    priority: -4, extinction: true,
+  };
   const activePickSets = [];
   // Double-buffered env objects: flipping reference only on meaningful light/observer changes
   // triggers deep-sky-source's reference-keyed cache with zero heap allocations.
@@ -436,6 +445,7 @@ export function createSkyRenderer({
     planets.setPixelRatio(ratio);
     deepSky?.setPixelRatio(ratio);
     exotics.setPixelRatio(ratio);
+    satellites.setPixelRatio(ratio);
     smallBodyView?.setPixelRatio(ratio);
     meteors.setPixelRatio(ratio);
     marker.setPixelRatio(ratio);
@@ -573,6 +583,41 @@ export function createSkyRenderer({
     });
   }
 
+  if (satelliteSource) {
+    labelLayer.addSet({
+      kind: 'satellite',
+      frame: 'eqj',
+      anchors: ANCHORS.BESIDE,
+      className: 'sky-label label-object',
+      get count() { return satelliteSource.satellites.length; },
+      text(i) {
+        const sat = satelliteSource.satellites[i];
+        return sat ? sat.name : '';
+      },
+      version: () => satLabelVer,
+      priority: 78,
+      position(i, out) {
+        const sat = satelliteSource.satellites[i];
+        if (!sat) return null;
+        const st = satelliteSource.stateOf(sat.id);
+        if (!st || st.altDeg <= 0) return null;
+        out[0] = st.posEqj[0];
+        out[1] = st.posEqj[1];
+        out[2] = st.posEqj[2];
+        return out;
+      },
+      weight(i) {
+        if (!showAnnotations || settings.satellites === false || !settings.objectNames) return 0;
+        const sat = satelliteSource.satellites[i];
+        if (!sat) return 0;
+        if (selectedSelection?.kind === 'satellite' && selectedSelection.id === sat.id) return 0;
+        const st = satelliteSource.stateOf(sat.id);
+        if (!st || st.altDeg <= 0) return 0;
+        return 1;
+      },
+    });
+  }
+
   function updateVisibility() {
     const guides = settings.lines && showAnnotations;
     figures.object.material.visible = guides;
@@ -589,8 +634,10 @@ export function createSkyRenderer({
       outlines: settings.deepSkyOutlines && showAnnotations,
     });
     exotics.setVisible(settings.compactObjects && showAnnotations);
+    satellites.setVisible(settings.satellites !== false && showAnnotations);
     labelDirty = true;
   }
+  satellites.setVisible(settings.satellites !== false && showAnnotations);
 
   function syncBodyVisuals() {
     if (!ephemeris) return;
@@ -1008,6 +1055,15 @@ export function createSkyRenderer({
       updateLight();
     },
 
+    satellitesMoved(utcMs, latDeg, lonDeg) {
+      if (!satelliteSource) return;
+      const selId = selectedSelection?.kind === 'satellite' ? selectedSelection.id : null;
+      satellites.update(satelliteSource, utcMs, latDeg, lonDeg, eqjToWorld, selId);
+      satLabelVer++;
+      marker.moved();
+      labelDirty = true;
+    },
+
     smallBodiesMoved() {
       if (!smallBodyView) return;
       smallBodyView.update();
@@ -1026,6 +1082,30 @@ export function createSkyRenderer({
       smallBodyView.setMoon(dsoMoonDir, dsoMoonChord);
       smallBodyView.update();
       deepSky?.setComas(smallBodyView.comas, smallBodyView.comaCount);
+    },
+
+    replaceSmallBodies(smallBodies) {
+      if (!smallBodies) return;
+      if (smallBodyView) {
+        for (const obj of smallBodyView.objects) {
+          eqjGroup.remove(obj);
+          obj.geometry?.dispose?.();
+          obj.material?.dispose?.();
+        }
+        smallBodyView.dispose?.();
+        smallBodyView = null;
+      }
+      smallBodyData = smallBodies;
+      smallBodyView = createSmallBodiesRenderer(smallBodies, { maxPointSize });
+      addLinked(smallBodyView.objects);
+      smallBodyView.setPixelRatio(pixelRatio);
+      smallBodyView.setLimits(limit, limitInput.fovLimit);
+      smallBodyView.setSky({ skyNl: dsoSkyNl, twilight: dsoTwilight, air: settings.atmosphere });
+      smallBodyView.setMoon(dsoMoonDir, dsoMoonChord);
+      smallBodyView.update();
+      deepSky?.setComas(smallBodyView.comas, smallBodyView.comaCount);
+      marker.moved();
+      labelDirty = true;
     },
 
     // Kept for backwards compatibility with older callers.
@@ -1111,7 +1191,9 @@ export function createSkyRenderer({
     },
 
     setSelection(selection) {
+      const prevSatSel = selectedSelection?.kind === 'satellite' ? selectedSelection.id : null;
       selectedSelection = selection;
+      const nextSatSel = selectedSelection?.kind === 'satellite' ? selectedSelection.id : null;
       const source = selection ? objects?.get(selection.kind) : null;
       const nextTitle = source?.title?.(selection.id)?.name ?? '';
       if (nextTitle !== objSelTitle) {
@@ -1123,6 +1205,9 @@ export function createSkyRenderer({
       if (nextHighlight !== highlightedCon) {
         highlightedCon = nextHighlight;
         figures.highlight(highlightedCon);
+      }
+      if (satelliteSource && lastSky && prevSatSel !== nextSatSel) {
+        satellites.update(satelliteSource, lastSky.utcMs, lastSky.latDeg, lastSky.lonDeg, eqjToWorld, nextSatSel);
       }
       labelDirty = true;
       selectedDsoId = selection?.kind === 'dso' ? selection.id : null;
@@ -1379,6 +1464,21 @@ export function createSkyRenderer({
           exoticPickWrap.priority = src.priority;
           exoticPickWrap.extinction = src.extinction;
           activePickSets.push(exoticPickWrap);
+        }
+      }
+      if (settings.satellites !== false && satelliteSource?.pickables) {
+        const sets = satelliteSource.pickables();
+        if (sets.length > 0) {
+          const src = sets[0];
+          satellitePickWrap.ids = src.ids;
+          satellitePickWrap.offset = src.offset;
+          satellitePickWrap.count = src.count;
+          satellitePickWrap.pos = src.pos;
+          satellitePickWrap.mag = src.mag;
+          satellitePickWrap.radius = src.radius;
+          satellitePickWrap.priority = src.priority ?? -4;
+          satellitePickWrap.extinction = src.extinction ?? true;
+          activePickSets.push(satellitePickWrap);
         }
       }
       if (activePickSets.length === 0) return null;

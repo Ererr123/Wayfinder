@@ -23,6 +23,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   deepSkyOutlines: false,
   compactObjects: false,
   meteors: true,
+  satellites: true,
   magnitudeLimit: null, // null = automatic, else 1..8.5, an extra cap
   nightVision: false,
   enlargeBodies: false,

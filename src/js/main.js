@@ -4,6 +4,7 @@ import { applyMat3, vecToRaDec, worldToAzAlt } from './astro/frames.js';
 import { createSkyModel } from './astro/sky-model.js';
 import { createSmallBodies } from './astro/small-bodies.js';
 import { loadStarCatalog } from './data/star-catalog.js';
+import { loadSbdbCache, saveSbdbCache } from './data/sbdb-cache.js';
 import { loadMoonsCatalog } from './data/systems.js';
 import { createBodySource } from './objects/body-source.js';
 import { createConstellationSource } from './objects/constellation-source.js';
@@ -67,7 +68,9 @@ async function init() {
   ]);
   const catalogReadyMs = performance.now();
   const ephemeris = createEphemeris();
-  const smallBodies = createSmallBodies(smallBodyJson);
+  let liveSmallBodyJson = loadSbdbCache() ?? smallBodyJson;
+  let smallBodies = createSmallBodies(liveSmallBodyJson);
+  const smallBodySource = createSmallBodySource(smallBodies, liveSmallBodyJson);
   let view = null;
   let dsoPromise = null;
   function loadDeepSkyData() {
@@ -104,7 +107,7 @@ async function init() {
     dsoSource,
     exoticSource,
     exoplanetSource,
-    createSmallBodySource(smallBodies, smallBodyJson),
+    smallBodySource,
     ...(satelliteSource ? [satelliteSource] : []),
     showerSource,
     pinSource,
@@ -168,6 +171,7 @@ async function init() {
       lastSatLat = s.lat;
       lastSatLon = s.lon;
       satelliteSource.update(utc, s.lat, s.lon, { eqjToWorld: sky.state.eqjToWorld });
+      view.satellitesMoved?.(utc, s.lat, s.lon);
     }
     if (Math.abs(utc - lastSmallUtc) >= 1000 || s.lat !== lastSmallLat || s.lon !== lastSmallLon) {
       lastSmallUtc = utc;
@@ -252,7 +256,19 @@ async function init() {
     ephemeris,
     pinSource,
     smallBodies,
-    smallBodyElements: smallBodyJson.bodies ?? [],
+    getSmallBodyData: () => liveSmallBodyJson,
+    applySmallBodyData(nextData) {
+      if (!nextData?.bodies?.length) return false;
+      saveSbdbCache(nextData);
+      liveSmallBodyJson = nextData;
+      smallBodies = createSmallBodies(liveSmallBodyJson);
+      smallBodySource.replace(smallBodies, liveSmallBodyJson);
+      view.replaceSmallBodies?.(smallBodies);
+      lastSmallUtc = NaN;
+      tick();
+      return true;
+    },
+    smallBodyElements: liveSmallBodyJson.bodies ?? [],
     dsoSource,
     exoticSource,
     exoplanetSource,

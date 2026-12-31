@@ -86,7 +86,7 @@ function installNightFilter() {
 export function initUi(ctx) {
   const {
     store, clock, catalog, objects, view, url, sky, horizontal, ofDate, autoDetect, ephemeris, pinSource,
-    smallBodies, smallBodyElements, dsoSource, exoticSource, exoplanetSource, satelliteSource,
+    smallBodies, getSmallBodyData, applySmallBodyData, smallBodyElements, dsoSource, exoticSource, exoplanetSource, satelliteSource,
   } = ctx;
   const root = document.getElementById('ui');
   const page = document.documentElement;
@@ -349,8 +349,9 @@ export function initUi(ctx) {
     const dsoEntry = selection.kind === 'dso' ? dsoSource?.entry?.(selection.id) ?? null : null;
     const exoticEntry = selection.kind === 'exotic' ? exoticSource?.entry?.(selection.id) ?? null : null;
     const exoHost = selection.kind === 'exosystem' ? exoplanetSource?.entry?.(selection.id) ?? null : null;
+    const curSbData = getSmallBodyData?.() ?? { format: 1, bodies: smallBodyElements ?? [] };
     const params = buildInspectParams(selection, {
-      catalog, ephemeris, smallBodies, smallBodyElements, dsoEntry, exoticEntry, exoHost,
+      catalog, ephemeris, smallBodies, smallBodyElements: curSbData.bodies ?? [], dsoEntry, exoticEntry, exoHost,
     });
     if (!params) return false;
     if (!fromHistory) inspectHistory.length = 0;
@@ -614,6 +615,7 @@ export function initUi(ctx) {
       onOff('atmosphere', 'atmosphere'),
       onOff('landscape', 'landscape'),
       onOff('compactObjects', 'compact objects & AGN'),
+      onOff('satellites', 'satellites & ISS'),
       { id: 'now', label: 'Go to now', run: timeBar.goNow },
       { id: 'play', label: store.get().time.rate === 0 ? 'Play time' : 'Pause time', run: timeBar.togglePlay },
       { id: 'location', label: 'Set location', run: () => overlays.open('location') },
@@ -644,17 +646,21 @@ export function initUi(ctx) {
         run: async () => {
           notify('Checking JPL SBDB…');
           try {
-            const sstrs = (smallBodyElements ?? []).map((b) => b.name || b.id).filter(Boolean).slice(0, 6);
+            const curData = getSmallBodyData?.() ?? { format: 1, bodies: smallBodyElements ?? [] };
+            const sstrs = (curData.bodies ?? []).map((b) => b.name || b.id).filter(Boolean).slice(0, 6);
             const res = await refreshSmallBodies({
               sstrs,
-              existingData: { format: 1, bodies: smallBodyElements ?? [] },
+              existingData: curData,
             });
             if (!res.ok) {
               notify(`JPL SBDB unavailable (${res.errors?.[0]?.error ?? 'offline'}).`);
               return;
             }
+            const applied = applySmallBodyData?.(res.data);
             const total = res.updated.length + res.added.length;
-            notify(`JPL SBDB checked (${total} updated/added).`);
+            notify(applied
+              ? `Updated & saved ${total} small bodies from JPL SBDB.`
+              : `JPL SBDB checked (${total} updated/added).`);
           } catch (err) {
             notify(`JPL SBDB unavailable: ${err?.message ?? 'offline'}`);
           }

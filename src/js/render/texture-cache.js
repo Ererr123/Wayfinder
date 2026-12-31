@@ -15,6 +15,8 @@ export const AVAILABLE_SPACECRAFT_MAPS = new Set([
   'earth_normal.jpg',
   'earth_specular.jpg',
   'enceladus.jpg',
+  'mimas.jpg',
+  'charon.jpg',
   'jupiter.jpg',
   'mars.jpg',
   'mercury.jpg',

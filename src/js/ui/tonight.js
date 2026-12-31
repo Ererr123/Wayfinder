@@ -17,6 +17,8 @@ const TWILIGHT = [
 ];
 const CACHE_SIZE = 8;
 const FAST_RATE = 1000;
+const SATELLITE_PASSES_LIMIT = 8;
+const SATELLITE_PASS_OPTS = { minAltDeg: 20, hours: 24, stepSec: 30 };
 
 // ── Words ───────────────────────────────────────────────────────────────────
 // `time(ms)` gives "HH:MM" and `date(ms)` calendar fields, both in the reader's time mode.
@@ -89,6 +91,26 @@ export const deepSkyEmpty = (reason) => NO_DEEP_SKY[reason]
 
 export const SHOWERS_EMPTY = 'No major shower is active.';
 export const SHOWERS_SOURCE = `International Meteor Organization calendar, ${CALENDAR_YEAR}`;
+export const SATELLITES_EMPTY = 'No sunlit passes above 20° in the next 24 hours.';
+
+export function satellitePassText({ riseMs, setMs, maxAltDeg, maxAzDeg }, time) {
+  return `${time(riseMs)} → ${time(setMs)} · max ${Math.round(maxAltDeg)}° ${compass(maxAzDeg)}`;
+}
+
+function collectSatellitePasses(satSource, utcMs, latDeg, lonDeg) {
+  if (!satSource || !Array.isArray(satSource.satellites) || !satSource.satellites.length) {
+    return null;
+  }
+  const all = [];
+  for (const sat of satSource.satellites) {
+    const list = satSource.passes?.(sat.id, utcMs, latDeg, lonDeg, SATELLITE_PASS_OPTS) ?? [];
+    for (const p of list) {
+      if (p && p.sunlit) all.push({ id: sat.id, name: sat.name, ...p });
+    }
+  }
+  all.sort((a, b) => a.riseMs - b.riseMs);
+  return all.slice(0, SATELLITE_PASSES_LIMIT);
+}
 
 export function showerText({ altDeg, bestMs, peakMs, perHour, moonLit, moonUp }, time, date) {
   const rate = perHour < 1 ? 'Less than 1' : `About ${Math.round(perHour)}`;
@@ -159,6 +181,7 @@ export function initTonight({
     planets: section('planets', 'Planets'),
     deepSky: section('deep', 'Deep sky'),
     showers: section('showers', 'Meteor showers'),
+    satellites: section('satellites', 'Satellite passes'),
     eclipses: section('eclipses', 'Next eclipses'),
   };
   const status = el('p', { class: 'status', role: 'status' });
@@ -245,6 +268,21 @@ export function initTonight({
       el('span', { class: 'tn-name' }, row.name),
       el('span', { class: 'muted tn-detail' }, showerText(row, time, date)))))),
       footnote(SHOWERS_SOURCE)];
+    },
+    satellites(rows) {
+      if (!rows.length) return note(SATELLITES_EMPTY);
+      return el('ul', {}, rows.map((pass) => el('li', {}, el('button', {
+        type: 'button',
+        class: 'tn-entry',
+        'aria-label': `${pass.name}, ${satellitePassText(pass, time)}`,
+        onclick: () => choose({ kind: 'satellite', id: pass.id }, pass.maxMs),
+      },
+      el('span', { class: 'tn-name' }, pass.name),
+      el('span', { class: 'muted tn-detail' },
+        el('span', { class: 'num' }, `${time(pass.riseMs)} → ${time(pass.setMs)}`),
+        ' · max ',
+        el('span', { class: 'num' }, `${Math.round(pass.maxAltDeg)}°`),
+        ` ${compass(pass.maxAzDeg)}`)))));
     },
     eclipses(value) {
       const entries = ['lunar', 'solar'].filter((sort) => value[sort]).map((sort) => {
@@ -352,6 +390,18 @@ export function initTonight({
         if (shown === record) writeSection(name);
       },
     });
+    const satSource = objects.get('satellite');
+    if (satSource) {
+      try {
+        const list = collectSatellitePasses(satSource, record.utcMs, lat, lon);
+        if (list !== null) {
+          record.sections.satellites = list;
+          if (shown === record) writeSection('satellites');
+        }
+      } catch (error) {
+        console.warn('Satellite passes unavailable', error);
+      }
+    }
     const settle = () => {
       record.done = true;
       if (job === record) job = null;
@@ -383,7 +433,8 @@ export function initTonight({
       blank('Pause time to list tonight.');
       return;
     }
-    const night = nightOf(clock.utcMs(), lat, lon);
+    const utcMs = clock.utcMs();
+    const night = nightOf(utcMs, lat, lon);
     const key = [night.key, lat.toFixed(3), lon.toFixed(3), settings.bortle].join('|');
     // Already on screen, whether finished, running or failed.
     if (shown?.key === key && (shown.done || shown === job)) return;
@@ -391,7 +442,7 @@ export function initTonight({
     abandon();
     const hit = cache.get(key);
     if (hit) { show(hit); return; }
-    start({ key, window: night, lat, lon, bortle: settings.bortle, sections: {}, done: false });
+    start({ key, window: night, utcMs, lat, lon, bortle: settings.bortle, sections: {}, done: false });
   }
 
   store.subscribe(['time', 'lat', 'lon', 'settings'], refresh);

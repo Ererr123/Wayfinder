@@ -862,7 +862,12 @@ function buildExoSystemParams(selection, exoHost, catalog = null) {
 
 function buildDetailWorldParams(selection) {
   const idLower = String(selection.id ?? '').toLowerCase();
-  const isCassini = idLower === 'enceladus' || idLower === 'titan';
+  const realMapNotes = {
+    titan: 'NASA/JPL/SSI Cassini VIMS global surface mosaic beneath procedural methane haze',
+    enceladus: 'NASA/JPL/SSI Cassini global mosaic (PIA14937)',
+    mimas: 'NASA/JPL/SSI Cassini global map (PIA17214)',
+    charon: 'NASA/JHUAPL/SwRI New Horizons global map (PIA19866)',
+  };
   return {
     kind: 'detail-world',
     id: selection.id,
@@ -871,11 +876,7 @@ function buildDetailWorldParams(selection) {
     facts: selection.facts ?? [],
     scaleNote: selection.worldKind === 'exoplanet'
       ? 'Procedural PBR model driven by NASA Exoplanet Archive parameters'
-      : (isCassini
-        ? (idLower === 'titan'
-          ? 'NASA/JPL/SSI Cassini VIMS global surface mosaic beneath procedural methane haze'
-          : 'NASA/JPL/SSI Cassini global mosaic (PIA14937)')
-        : 'Procedural 3D globe driven by planetary satellite morphology'),
+      : (realMapNotes[idLower] ?? 'Procedural 3D globe driven by planetary satellite morphology'),
     model: {
       type: 'detail-world',
       id: selection.id,
